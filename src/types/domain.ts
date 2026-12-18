@@ -1,0 +1,4 @@
+export const SHIPMENT_STATUSES = ['draft','booked','pickup_requested','pickup_assigned','picked_up','received_at_origin_branch','inward_received','sorted','bagged','manifested','dispatched','received_at_transit_hub','received_at_destination_branch','assigned_for_delivery','out_for_delivery','delivered','delivery_attempt_failed','held_at_branch','return_initiated','return_in_transit','returned_to_sender','cancelled','lost_or_damaged_investigation'] as const;
+export type ShipmentStatus = typeof SHIPMENT_STATUSES[number];
+export const ROLES = ['super_admin','national_ops_manager','regional_manager','branch_manager','hub_manager','booking_counter_staff','sorting_hub_staff','dispatcher','delivery_rider','customer_support_staff','finance_billing_staff','read_only_auditor'] as const;
+export type RoleName = typeof ROLES[number];
