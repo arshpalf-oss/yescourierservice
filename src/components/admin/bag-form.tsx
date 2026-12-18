@@ -1,0 +1,22 @@
+"use client";
+import { FormEvent, useMemo, useState } from "react";
+import Link from "next/link";
+import { Boxes, CheckCircle2 } from "lucide-react";
+import { useOperation } from "@/components/shared/use-operation";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
+import { ErrorState } from "@/components/shared/data-state";
+
+interface Branch { _id: string; name: string; code: string; city: string; locationType: string; }
+interface RouteOption { _id: string; origin: string; destination: string; code: string; }
+export function BagForm({ branches, routes, customTypes }: { branches: Branch[]; routes: RouteOption[]; customTypes: string[] }) {
+  const [origin, setOrigin] = useState(""); const [destination, setDestination] = useState(""); const [type, setType] = useState("bag"); const [created, setCreated] = useState<{ _id: string; code: string } | null>(null); const { loading, error, run } = useOperation();
+  const available = useMemo(() => routes.filter((route) => route.origin === origin), [routes, origin]);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form);
+    const response = await run<{ bag: { _id: string; code: string } }>("/api/v1/bags", { code: data.get("code"), type, customType: type === "custom" ? data.get("customType") : undefined, originBranchId: origin, destinationBranchId: destination });
+    if (response) { setCreated(response.bag); form.reset(); setOrigin(""); setDestination(""); }
+  }
+  if (created) return <div className="card p-8 text-center" role="status"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" /><h2 className="mt-4 text-2xl font-black">{created.code}</h2><p className="mt-2 text-sm text-slate-500">Open bag created. Add sorted parcels before sealing it.</p><Link href={`/admin/bags/${created._id}`} className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-teal-600 px-5 text-sm font-bold text-white">Open bag & add parcels</Link><Button variant="ghost" className="ml-2 mt-6" onClick={() => setCreated(null)}>Create another</Button></div>;
+  return <form onSubmit={submit} className="card grid gap-5 p-6 sm:grid-cols-2">{error && <div className="sm:col-span-2"><ErrorState title="Bag not created" description={error} /></div>}<Field label="Unique bag / container code" htmlFor="bag-code" required hint="Use the printed reusable label code. Uppercase letters, numbers and hyphens."><Input id="bag-code" name="code" required minLength={3} maxLength={50} pattern="[A-Za-z0-9-]+" className="font-mono uppercase" placeholder="YCS-BAG-0001" /></Field><Field label="Container type" htmlFor="bag-type" required><Select id="bag-type" value={type} onChange={(e) => setType(e.target.value)}>{["bag", "sack", "carton", "container", "loose_dispatch", "custom"].map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</Select></Field>{type === "custom" && <Field label="Approved custom type" htmlFor="custom-type" required><Select id="custom-type" name="customType" required><option value="">Select configured type</option>{customTypes.map((value) => <option key={value}>{value}</option>)}</Select></Field>}<Field label="Origin location" htmlFor="bag-origin" required><Select id="bag-origin" value={origin} onChange={(e) => { setOrigin(e.target.value); setDestination(""); }} required><option value="">Select origin</option>{branches.map((branch) => <option key={branch._id} value={branch._id}>{branch.code} · {branch.name}</option>)}</Select></Field><Field label="Direct-route destination" htmlFor="bag-destination" required hint={origin && !available.length ? "No active direct route starts at this origin. Configure a route first." : "Bags use one active direct line-haul leg."}><Select id="bag-destination" value={destination} onChange={(e) => setDestination(e.target.value)} required disabled={!origin}><option value="">Select connected destination</option>{available.map((route) => { const branch = branches.find((item) => item._id === route.destination); return <option key={route._id} value={route.destination}>{route.code} · {branch?.code ?? route.destination} · {branch?.name ?? "Connected location"}</option>; })}</Select></Field><div className="sm:col-span-2"><Button type="submit" size="lg" loading={loading} disabled={!destination}><Boxes className="h-5 w-5" />Create open bag</Button></div></form>;
+}
