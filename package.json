@@ -12,7 +12,6 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "seed": "tsx scripts/seed.ts",
     "check": "npm run typecheck && npm run lint && npm test && npm run build"
   },
   "engines": {

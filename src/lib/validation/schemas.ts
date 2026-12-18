@@ -17,6 +17,14 @@ export const loginSchema = z.object({
   password: z.string().min(8).max(128),
 }).strict();
 
+export const initialSetupSchema = z.object({
+  setupSecret: z.string().min(32).max(256),
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(160).transform((value) => value.toLowerCase()),
+  password: z.string().min(12).max(128).regex(/[A-Za-z]/, "Include at least one letter").regex(/\d/, "Include at least one number"),
+  confirmPassword: z.string().min(12).max(128),
+}).strict().refine((value) => value.password === value.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] });
+
 const addressInput = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   mobile: mobile.optional(),
