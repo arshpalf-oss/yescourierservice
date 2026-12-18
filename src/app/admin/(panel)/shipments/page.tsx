@@ -1,0 +1,25 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getActor } from "@/lib/auth/session";
+import { listShipments } from "@/lib/domain/shipments";
+import { listAccessibleBranches } from "@/lib/domain/queries";
+import { shipmentListSchema } from "@/lib/validation/schemas";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { EmptyState } from "@/components/shared/data-state";
+import { ShipmentFilters } from "@/components/admin/shipment-filters";
+import { formatDate, formatMoney, titleCase } from "@/lib/utils";
+import { serialize } from "@/lib/serialize";
+import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Shipment Register" };
+export default async function ShipmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const actor = await getActor(crypto.randomUUID()); const raw = await searchParams;
+  const input = shipmentListSchema.parse({ awb: raw.awb || undefined, status: raw.status || undefined, branchId: raw.branchId || undefined, from: raw.from || undefined, to: raw.to || undefined, page: raw.page ?? 1, limit: 25 });
+  const [result, branchDocs] = await Promise.all([listShipments(actor, input), listAccessibleBranches(actor, undefined, true)]);
+  const data = serialize(result); const branches = serialize(branchDocs.map((branch) => ({ _id: String(branch._id), name: branch.name, code: branch.code })));
+  const canViewFinancials = hasPermission(actor, PERMISSIONS.financeView) || hasPermission(actor, PERMISSIONS.bookingQuote) || actor.role === "auditor";
+  return <div><div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.16em] text-teal-600">Operations register</p><h1 className="admin-title mt-1">Shipments</h1><p className="admin-subtitle">{data.total} records in your authorized branch/rider scope. Select an AWB for custody, proof and documents.</p></div>{hasPermission(actor, PERMISSIONS.bookingCreate) && <Link href="/admin/bookings/new" className="inline-flex min-h-11 items-center rounded-xl bg-teal-600 px-4 text-sm font-bold text-white">New booking</Link>}</div><div className="mt-6"><ShipmentFilters initial={{ awb: raw.awb, status: raw.status, branchId: raw.branchId, from: raw.from, to: raw.to }} branches={branches} /></div>
+    {data.shipments.length ? <><div className="table-wrap"><table className="data-table"><thead><tr><th>AWB / booked</th><th>Route</th><th>Receiver</th><th>Status / custody</th><th>Service</th>{canViewFinancials && <th>Payment</th>}<th><span className="sr-only">Open</span></th></tr></thead><tbody>{data.shipments.map((shipment) => <tr key={shipment._id}><td><Link href={`/admin/shipments/${shipment._id}`} className="font-mono text-xs font-black text-teal-700 hover:underline">{shipment.awbNumber}</Link><p className="mt-1 whitespace-nowrap text-xs text-slate-400">{formatDate(shipment.bookingDate, true)}</p></td><td><p className="text-xs font-semibold">{shipment.originBranch?.code ?? "—"} → {shipment.destinationBranch?.code ?? "—"}</p><p className="mt-1 text-xs text-slate-400">Now: {shipment.currentBranch?.code ?? "—"}</p></td><td><p className="font-semibold text-ink">{shipment.receiverSnapshot.name}</p><p className="mt-1 text-xs text-slate-500">{shipment.receiverSnapshot.city}, {shipment.receiverSnapshot.state}</p></td><td><StatusBadge status={shipment.currentStatus} /><p className="mt-2 max-w-48 truncate text-xs text-slate-400">{shipment.currentCustody?.name}</p></td><td>{titleCase(shipment.serviceType)}<p className="mt-1 text-xs text-slate-400">{shipment.parcelDetails.packages} pkg · {shipment.chargeableWeight} kg</p></td>{canViewFinancials && <td><p className="text-xs font-bold">{titleCase(shipment.paymentSnapshot?.paymentType ?? "—")}</p><p className="mt-1 text-xs text-slate-500">{formatMoney(shipment.pricingSnapshot?.total)}{Number(shipment.paymentSnapshot?.codAmount) > 0 ? ` + ${formatMoney(shipment.paymentSnapshot?.codAmount)} COD` : ""}</p></td>}<td><Link href={`/admin/shipments/${shipment._id}`} className="text-xs font-bold text-teal-700">View →</Link></td></tr>)}</tbody></table></div><div className="mt-5 flex items-center justify-between text-sm"><p className="text-slate-500">Page {data.page} of {Math.max(1, data.pages)}</p><div className="flex gap-2">{data.page > 1 && <Link className="rounded-xl border bg-white px-4 py-2 font-bold" href={`/admin/shipments?${new URLSearchParams({ ...raw, page: String(data.page - 1) } as Record<string, string>)}`}>Previous</Link>}{data.page < data.pages && <Link className="rounded-xl border bg-white px-4 py-2 font-bold" href={`/admin/shipments?${new URLSearchParams({ ...raw, page: String(data.page + 1) } as Record<string, string>)}`}>Next</Link>}</div></div></> : <EmptyState title="No shipments match" description="Adjust the filters or create a new counter booking. Records outside your assigned scope are never included." />}
+  </div>;
+}
