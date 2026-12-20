@@ -34,7 +34,7 @@ export default async function DeliveryRunsPage({ searchParams }: { searchParams:
   const data = serialize(result);
   return (
     <div>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.16em] text-teal-600">Last-mile custody</p><h1 className="admin-title mt-1">Delivery runs</h1><p className="admin-subtitle">Assign destination parcels, prove rider handover, and reconcile every delivered or returned item.</p></div><Link href="/admin/scan" className="text-sm font-bold text-teal-700">Open scan workbench →</Link></div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.16em] text-brand-600">Last-mile custody</p><h1 className="admin-title mt-1">Delivery runs</h1><p className="admin-subtitle">Assign destination parcels, prove rider handover, and reconcile every delivered or returned item.</p></div><Link href="/admin/scan" className="text-sm font-bold text-brand-700">Open scan workbench →</Link></div>
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_460px]">
         <section>
           <form className="card mb-5 flex flex-col gap-3 p-4 sm:flex-row" action="/admin/delivery">
@@ -43,13 +43,13 @@ export default async function DeliveryRunsPage({ searchParams }: { searchParams:
             <button className="min-h-11 rounded-xl bg-ink px-4 text-sm font-bold text-white">Filter</button>
             {(raw.code || raw.status || raw.id) && <Link href="/admin/delivery" className="min-h-11 rounded-xl border px-4 py-3 text-center text-sm font-bold">Clear</Link>}
           </form>
-          {data.runs.length ? <div className="space-y-4">{data.runs.map((run) => <Link href={`/admin/delivery/${run._id}`} key={run._id} className="card block p-5 transition hover:border-teal-400">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-mono text-sm font-black text-teal-700">{run.runNumber}</p><p className="mt-2 text-sm font-semibold">{run.branch.code} · {run.branch.name}</p><p className="mt-1 text-xs text-slate-400">{formatDate(run.date)} · Rider {run.rider.name}{run.vehicle ? ` · ${run.vehicle.registrationNumber}` : ""}</p></div><StatusBadge status={run.status} /></div>
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t pt-4 text-xs text-slate-500"><span>Handover: <strong className="text-ink">{run.handoverStatus}</strong></span><span>Completion: <strong className="text-ink">{run.completionStatus}</strong></span><span className="ml-auto font-bold text-teal-700">Open run →</span></div>
+          {data.runs.length ? <div className="space-y-4">{data.runs.map((run) => <Link href={`/admin/delivery/${run._id}`} key={run._id} className="card block p-5 transition hover:border-brand-400">
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-mono text-sm font-black text-brand-700">{run.runNumber}</p><p className="mt-2 text-sm font-semibold">{run.branch.code} · {run.branch.name}</p><p className="mt-1 text-xs text-slate-400">{formatDate(run.date)} · Rider {run.rider.name}{run.vehicle ? ` · ${run.vehicle.registrationNumber}` : ""}</p></div><StatusBadge status={run.status} /></div>
+            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t pt-4 text-xs text-slate-500"><span>Handover: <strong className="text-ink">{run.handoverStatus}</strong></span><span>Completion: <strong className="text-ink">{run.completionStatus}</strong></span><span className="ml-auto font-bold text-brand-700">Open run →</span></div>
           </Link>)}</div> : <EmptyState title="No delivery runs found" description="Create a run at an authorized destination branch, assign eligible parcels, and complete physical rider handover." />}
           <p className="mt-4 text-xs text-slate-400">Page {data.page} of {Math.max(1, data.pages)} · {data.total} run{data.total === 1 ? "" : "s"}</p>
         </section>
-        {canManage && options && settings ? <aside><h2 className="mb-3 flex items-center gap-2 text-lg font-black"><Plus className="h-5 w-5 text-teal-600" />Create delivery run</h2><DeliveryRunForm {...serialize({ ...options, defaultDate: todayInIndia(), maxDeliveryAttempts: settings.delivery.maxDeliveryAttempts, canOverride: settings.delivery.overrideRoles.includes(actor.role) })} /></aside> : <aside className="card h-fit p-5 text-sm leading-6 text-slate-500"><Route className="mb-3 h-6 w-6 text-teal-600" />You have read-only delivery access. Run creation and handover require additional permissions.</aside>}
+        {canManage && options && settings ? <aside><h2 className="mb-3 flex items-center gap-2 text-lg font-black"><Plus className="h-5 w-5 text-brand-600" />Create delivery run</h2><DeliveryRunForm {...serialize({ ...options, defaultDate: todayInIndia(), maxDeliveryAttempts: settings.delivery.maxDeliveryAttempts, canOverride: settings.delivery.overrideRoles.includes(actor.role) })} /></aside> : <aside className="card h-fit p-5 text-sm leading-6 text-slate-500"><Route className="mb-3 h-6 w-6 text-brand-600" />You have read-only delivery access. Run creation and handover require additional permissions.</aside>}
       </div>
     </div>
   );

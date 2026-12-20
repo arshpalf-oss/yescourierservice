@@ -13,9 +13,9 @@ function fontFile(name: string): Promise<Buffer> {
   return readFile(join(dirname(packageJson), "ttf", name));
 }
 
-const ink = rgb(0.063, 0.165, 0.18);
-const teal = rgb(0.075, 0.54, 0.45);
-const muted = rgb(0.36, 0.43, 0.44);
+const ink = rgb(0.082, 0.114, 0.247);
+const brand = rgb(0.192, 0.263, 0.549);
+const muted = rgb(0.39, 0.42, 0.50);
 
 export class PdfBuilder {
   private page!: PDFPage;
@@ -49,7 +49,7 @@ export class PdfBuilder {
   private ensure(height: number) { if (this.y - height < 48) this.addPage(); }
   space(height = 8) { this.y -= height; }
   line() { this.ensure(12); this.page.drawLine({ start: { x: 42, y: this.y }, end: { x: 553, y: this.y }, thickness: 0.6, color: rgb(0.82, 0.86, 0.85) }); this.y -= 12; }
-  heading(text: string) { this.ensure(28); this.y -= 8; this.page.drawText(text, { x: 42, y: this.y, size: 11, font: this.bold, color: teal }); this.y -= 20; }
+  heading(text: string) { this.ensure(28); this.y -= 8; this.page.drawText(text, { x: 42, y: this.y, size: 11, font: this.bold, color: brand }); this.y -= 20; }
   text(text: unknown, options: { bold?: boolean; size?: number; color?: typeof muted } = {}) {
     const size = options.size ?? 9;
     const font = options.bold ? this.bold : this.regular;

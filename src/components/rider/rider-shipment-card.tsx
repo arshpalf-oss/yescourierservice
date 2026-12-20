@@ -66,12 +66,12 @@ export function RiderShipmentCard(props: Props) {
   return (
     <article className="card overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b bg-slate-50/70 p-4">
-        <div><p className="font-mono text-base font-black text-teal-800">{props.awbNumber}</p><p className="mt-1 text-xs text-slate-500">Run item {titleCase(props.itemStatus)} · {props.deliveryAttemptCount} failed attempt{props.deliveryAttemptCount === 1 ? "" : "s"}</p></div>
+        <div><p className="font-mono text-base font-black text-brand-800">{props.awbNumber}</p><p className="mt-1 text-xs text-slate-500">Run item {titleCase(props.itemStatus)} · {props.deliveryAttemptCount} failed attempt{props.deliveryAttemptCount === 1 ? "" : "s"}</p></div>
         <StatusBadge status={props.shipmentStatus} />
       </div>
       <div className="p-4 sm:p-5">
         {props.receiver ? <div className="grid gap-4 text-sm sm:grid-cols-2">
-          <div><p className="font-bold">{props.receiver.name}</p><a href={`tel:${props.receiver.mobile.replace(/[^+\d]/g, "")}`} className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal-700"><Phone className="h-4 w-4" />{props.receiver.mobile}</a></div>
+          <div><p className="font-bold">{props.receiver.name}</p><a href={`tel:${props.receiver.mobile.replace(/[^+\d]/g, "")}`} className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-brand-700"><Phone className="h-4 w-4" />{props.receiver.mobile}</a></div>
           <div className="flex items-start gap-2 text-xs leading-5 text-slate-600"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /><address className="not-italic">{props.receiver.address}<br />{props.receiver.city}, {props.receiver.state} {props.receiver.pinCode}</address></div>
         </div> : <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800">Shipment details are unavailable. Contact the branch before taking action.</p>}
         {props.specialInstructions && <p className="mt-4 rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-900"><strong>Delivery instructions:</strong> {props.specialInstructions}</p>}
@@ -83,7 +83,7 @@ export function RiderShipmentCard(props: Props) {
           {canDeliver && <Button type="button" disabled={proofBlocked} onClick={() => { setMode("deliver"); setNote(""); }}><PackageCheck className="h-4 w-4" />Mark delivered</Button>}
           {canFail && <Button type="button" variant="outline" onClick={() => { setMode("fail"); setNote(""); }}><XCircle className="h-4 w-4" />Record failed attempt</Button>}
           {canReturn && <Button type="button" variant="ghost" onClick={() => { setMode("return"); setNote(""); }}><RotateCcw className="h-4 w-4" />Return to branch</Button>}
-          {!canStart && !canDeliver && !canReturn && <p className="flex items-center gap-2 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-teal-600" />No rider action is currently valid for this item.</p>}
+          {!canStart && !canDeliver && !canReturn && <p className="flex items-center gap-2 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-brand-600" />No rider action is currently valid for this item.</p>}
         </div>}
         {props.itemStatus === "handed_over" && !["handed_over", "in_progress"].includes(props.runStatus) && <p className="mt-4 rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-900">The branch must complete the full run handover before any rider can start this run.</p>}
         {canDeliver && props.deliveryAttemptCount >= props.maxDeliveryAttempts && <p className="mt-3 text-xs font-bold text-red-700">Maximum failed-attempt limit reached. Return the parcel to branch for disposition.</p>}
