@@ -50,7 +50,7 @@ export function InitialSetupForm() {
   }
 
   if (completedEmail) {
-    return <div className="mt-8 rounded-2xl border border-teal-200 bg-teal-50 p-6 text-teal-950" role="status"><CheckCircle2 className="h-8 w-8 text-teal-700" /><h2 className="mt-4 text-xl font-black">Administrator created</h2><p className="mt-2 text-sm leading-6">Setup is now locked. Sign in as <strong>{completedEmail}</strong> with the password you just created.</p><Link href="/admin/login" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-teal-700 px-5 text-sm font-bold text-white">Continue to staff sign in<ArrowRight className="ml-2 h-4 w-4" /></Link></div>;
+    return <div className="mt-8 rounded-2xl border border-brand-200 bg-brand-50 p-6 text-brand-950" role="status"><CheckCircle2 className="h-8 w-8 text-brand-700" /><h2 className="mt-4 text-xl font-black">Administrator created</h2><p className="mt-2 text-sm leading-6">Setup is now locked. Sign in as <strong>{completedEmail}</strong> with the password you just created.</p><Link href="/admin/login" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-700 px-5 text-sm font-bold text-white">Continue to staff sign in<ArrowRight className="ml-2 h-4 w-4" /></Link></div>;
   }
 
   return <form onSubmit={submit} className="mt-8 space-y-5">
@@ -74,6 +74,6 @@ export function InitialSetupForm() {
     </div>
     <Button type="submit" size="lg" loading={loading} className="w-full">Create administrator & lock setup<ArrowRight className="h-4 w-4" /></Button>
     <p className="text-center text-xs leading-5 text-slate-500">This form works once. It creates a Super Admin and the default staff roles; it does not create public accounts.</p>
-    <p className="text-center text-xs"><Link href="/admin/login" className="font-bold text-teal-700 hover:text-teal-900">Back to staff sign in</Link></p>
+    <p className="text-center text-xs"><Link href="/admin/login" className="font-bold text-brand-700 hover:text-brand-900">Back to staff sign in</Link></p>
   </form>;
 }

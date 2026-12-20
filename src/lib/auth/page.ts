@@ -9,3 +9,11 @@ export async function requirePageActor(requestId: string): Promise<ActorContext>
   if (user.role === "delivery_rider") redirect("/rider/dashboard");
   return actorFromUser(user, requestId);
 }
+
+/** Rider pages need their own redirect contract; API getActor() behavior remains unchanged. */
+export async function requireRiderPageActor(requestId: string): Promise<ActorContext> {
+  const user = await getSessionUser();
+  if (!user) redirect("/rider/login");
+  if (user.role !== "delivery_rider") redirect("/admin/dashboard");
+  return actorFromUser(user, requestId);
+}

@@ -57,7 +57,7 @@ export function DeliveryRunForm({ branches, riders, vehicles, shipments, shipmen
       <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
       <h2 className="mt-4 font-mono text-2xl font-black">{created.runNumber}</h2>
       <p className="mt-2 text-sm leading-6 text-slate-500">Run created. Review the assigned parcels and complete the physical handover before the rider can start delivery.</p>
-      <Link href={`/admin/delivery/${created._id}`} className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-teal-600 px-5 text-sm font-bold text-white">Open delivery run</Link>
+      <Link href={`/admin/delivery/${created._id}`} className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-accent-600 transition-all duration-200 hover:bg-accent-700 px-5 text-sm font-bold text-white">Open delivery run</Link>
       <Button type="button" variant="ghost" className="ml-2 mt-6" onClick={() => { setCreated(null); setSelected([]); setRiderId(""); setVehicleId(""); }}>Create another</Button>
     </div>
   );
@@ -97,8 +97,8 @@ export function DeliveryRunForm({ branches, riders, vehicles, shipments, shipmen
             {availableShipments.map((shipment) => {
               const attemptWarning = shipment.deliveryAttemptCount >= maxDeliveryAttempts;
               return (
-                <label key={shipment._id} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition hover:border-teal-400 has-checked:border-teal-500 has-checked:bg-teal-50/50">
-                  <input type="checkbox" className="mt-1 h-4 w-4 accent-teal-600" checked={selected.includes(shipment._id)} onChange={(event) => toggleShipment(shipment._id, event.target.checked)} />
+                <label key={shipment._id} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition hover:border-brand-400 has-checked:border-brand-500 has-checked:bg-brand-50/50">
+                  <input type="checkbox" className="mt-1 h-4 w-4 accent-brand-600" checked={selected.includes(shipment._id)} onChange={(event) => toggleShipment(shipment._id, event.target.checked)} />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-xs font-black">{shipment.awbNumber}</span><span className="text-[11px] font-bold text-slate-500">{titleCase(shipment.currentStatus)}</span></span>
                     <span className="mt-1 block text-xs text-slate-500">{shipment.receiverCity} · {shipment.deliveryAttemptCount} prior attempt{shipment.deliveryAttemptCount === 1 ? "" : "s"} · Held since {formatDate(shipment.custodySince, true)}</span>

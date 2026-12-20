@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ToastProvider } from "@/components/shared/toast";
+import { AppearanceProvider } from "@/components/shared/appearance-provider";
+import { AppearanceSettings } from "@/components/shared/appearance-settings";
 
 export const metadata: Metadata = {
   title: { default: "Yes Courier Service | Every handover accounted for", template: "%s | Yes Courier Service" },
@@ -8,8 +10,13 @@ export const metadata: Metadata = {
   applicationName: "Yes Courier Service",
   manifest: "/manifest.webmanifest",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#102a2e" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#151d3f" };
+
+const appearanceBootstrap = `(function(){try{var p=JSON.parse(localStorage.getItem("ycs-appearance-v1")||"{}");var r=document.documentElement;r.dataset.accent=p.accent==="blue"?"blue":"red";r.dataset.density=p.density==="compact"?"compact":"comfortable";r.dataset.motion=p.motion===false?"reduced":"full";}catch(e){var r=document.documentElement;r.dataset.accent="red";r.dataset.density="comfortable";r.dataset.motion="full";}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><ToastProvider>{children}</ToastProvider></body></html>;
+  return <html lang="en" data-accent="red" data-density="comfortable" data-motion="full" suppressHydrationWarning>
+    <head><script id="ycs-appearance-bootstrap" dangerouslySetInnerHTML={{ __html: appearanceBootstrap }} /></head>
+    <body><AppearanceProvider><ToastProvider>{children}<AppearanceSettings /></ToastProvider></AppearanceProvider></body>
+  </html>;
 }

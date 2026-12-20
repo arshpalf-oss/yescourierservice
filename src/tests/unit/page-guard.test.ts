@@ -4,14 +4,14 @@ const mocks = vi.hoisted(() => ({ redirect: vi.fn(), getSessionUser: vi.fn(), ac
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: mocks.getSessionUser, actorFromUser: mocks.actorFromUser }));
 
-import { requirePageActor } from "@/lib/auth/page";
+import { requirePageActor, requireRiderPageActor } from "@/lib/auth/page";
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.redirect.mockImplementation((path: string) => { throw new Error(`NEXT_REDIRECT:${path}`); });
+});
 
 describe("admin server-component page guard", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.redirect.mockImplementation((path: string) => { throw new Error(`NEXT_REDIRECT:${path}`); });
-  });
-
   it("redirects signed-out page rendering without calling the API actor guard", async () => {
     mocks.getSessionUser.mockResolvedValue(null);
     await expect(requirePageActor("request-page")).rejects.toThrow("NEXT_REDIRECT:/admin/login");
@@ -32,5 +32,28 @@ describe("admin server-component page guard", () => {
     mocks.actorFromUser.mockResolvedValue(actor);
     await expect(requirePageActor("request-page")).resolves.toBe(actor);
     expect(mocks.actorFromUser).toHaveBeenCalledWith(user, "request-page");
+  });
+});
+
+describe("rider server-component page guard", () => {
+  it("redirects signed-out riders to the rider login", async () => {
+    mocks.getSessionUser.mockResolvedValue(null);
+    await expect(requireRiderPageActor("request-rider")).rejects.toThrow("NEXT_REDIRECT:/rider/login");
+    expect(mocks.actorFromUser).not.toHaveBeenCalled();
+  });
+
+  it("redirects staff accounts to the admin dashboard before loading a role", async () => {
+    mocks.getSessionUser.mockResolvedValue({ role: "super_admin" });
+    await expect(requireRiderPageActor("request-rider")).rejects.toThrow("NEXT_REDIRECT:/admin/dashboard");
+    expect(mocks.actorFromUser).not.toHaveBeenCalled();
+  });
+
+  it("resolves an authorized rider actor", async () => {
+    const user = { _id: "64b000000000000000000002", role: "delivery_rider" };
+    const actor = { userId: String(user._id), role: user.role };
+    mocks.getSessionUser.mockResolvedValue(user);
+    mocks.actorFromUser.mockResolvedValue(actor);
+    await expect(requireRiderPageActor("request-rider")).resolves.toBe(actor);
+    expect(mocks.actorFromUser).toHaveBeenCalledWith(user, "request-rider");
   });
 });

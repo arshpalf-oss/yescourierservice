@@ -64,11 +64,11 @@ export function DeliveryRunActions({ id, status, canManage, canHandover, canOver
     <div className="space-y-5">
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm leading-6 text-red-800">{error}</p>}
       {canAssign && <section className="rounded-2xl border p-4">
-        <h3 className="flex items-center gap-2 text-sm font-black"><PackagePlus className="h-4 w-4 text-teal-600" />Assign eligible parcels</h3>
+        <h3 className="flex items-center gap-2 text-sm font-black"><PackagePlus className="h-4 w-4 text-brand-600" />Assign eligible parcels</h3>
         {eligibleShipments.length ? <form onSubmit={assign} className="mt-3 space-y-3">
           <div className="max-h-72 space-y-2 overflow-y-auto">
-            {eligibleShipments.map((shipment) => <label key={shipment._id} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs hover:border-teal-400 has-checked:border-teal-500 has-checked:bg-teal-50/50">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-teal-600" checked={assigned.includes(shipment._id)} onChange={(event) => toggle(setAssigned, shipment._id, event.target.checked)} />
+            {eligibleShipments.map((shipment) => <label key={shipment._id} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs hover:border-brand-400 has-checked:border-brand-500 has-checked:bg-brand-50/50">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={assigned.includes(shipment._id)} onChange={(event) => toggle(setAssigned, shipment._id, event.target.checked)} />
               <span><span className="block font-mono font-black">{shipment.awbNumber}</span><span className="mt-1 block text-slate-500">{shipment.receiverCity} · {titleCase(shipment.currentStatus)} · {shipment.deliveryAttemptCount} attempts{shipment.paymentType === "cod" ? ` · COD ${formatMoney(shipment.codAmount)}` : ""}</span></span>
             </label>)}
           </div>
@@ -82,7 +82,7 @@ export function DeliveryRunActions({ id, status, canManage, canHandover, canOver
         <p className="mt-1 text-xs leading-5 text-slate-600">Scan or select each parcel actually transferred. The rider can start only after the run handover is complete.</p>
         <form onSubmit={handOver} className="mt-3 space-y-3">
           <div className="grid gap-2 sm:grid-cols-2">
-            {pendingHandover.map((item) => <label key={item._id} className="flex items-center gap-2 rounded-xl bg-white p-3 font-mono text-xs font-bold"><input type="checkbox" className="h-4 w-4 accent-teal-600" checked={handover.includes(item.shipmentId)} onChange={(event) => toggle(setHandover, item.shipmentId, event.target.checked)} />{item.awbNumber}</label>)}
+            {pendingHandover.map((item) => <label key={item._id} className="flex items-center gap-2 rounded-xl bg-white p-3 font-mono text-xs font-bold"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={handover.includes(item.shipmentId)} onChange={(event) => toggle(setHandover, item.shipmentId, event.target.checked)} />{item.awbNumber}</label>)}
           </div>
           <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => setHandover(pendingHandover.map((item) => item.shipmentId))}>Select all pending</Button><Button type="submit" size="sm" loading={loading} disabled={!handover.length}>Confirm {handover.length || ""} handed over</Button></div>
         </form>
