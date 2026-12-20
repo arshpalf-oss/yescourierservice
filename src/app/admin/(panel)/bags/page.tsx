@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { listBags } from "@/lib/domain/operations-query";
 import { listAccessibleBranches, scopeBranchIds, anyBranchScope } from "@/lib/domain/queries";
@@ -16,7 +16,7 @@ import { serialize } from "@/lib/serialize";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Bags & Containers" };
 export default async function BagsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const actor = await getActor(crypto.randomUUID()); const raw = await searchParams;
+  const actor = await requirePageActor(crypto.randomUUID()); const raw = await searchParams;
   const input = operationListSchema.parse({ code: raw.code || undefined, status: raw.status || undefined, id: raw.id || undefined, page: raw.page ?? 1, limit: 50 });
   const [result, branchDocs, settings] = await Promise.all([listBags(actor, input), listAccessibleBranches(actor), getSettings()]);
   const data = serialize(result); const canManage = hasPermission(actor, PERMISSIONS.bagManage);

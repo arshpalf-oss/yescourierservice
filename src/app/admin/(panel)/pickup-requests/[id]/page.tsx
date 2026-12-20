@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Building2, CalendarDays, Mail, MapPin, Phone } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { getPickupRequest } from "@/lib/domain/operations-query";
 import { listAccessibleBranches } from "@/lib/domain/queries";
 import { NotFoundError } from "@/lib/domain/errors";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Pickup Request Detail" };
 
 export default async function PickupRequestDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const actor = await getActor(crypto.randomUUID()); let record: Awaited<ReturnType<typeof getPickupRequest>>;
+  const { id } = await params; const actor = await requirePageActor(crypto.randomUUID()); let record: Awaited<ReturnType<typeof getPickupRequest>>;
   try { record = await getPickupRequest(id, actor); } catch (error) { if (error instanceof NotFoundError) notFound(); throw error; }
   const branchDocs = await listAccessibleBranches(actor);
   const branches = branchDocs.filter((branch) => branch.capabilities.includes("pickup_operations")).map((branch) => ({ _id: String(branch._id), name: branch.name, code: branch.code, city: branch.city }));

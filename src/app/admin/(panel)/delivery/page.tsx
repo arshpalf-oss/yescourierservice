@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus, Route } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { listDeliveryRuns } from "@/lib/domain/operations-query";
 import { deliveryOptions } from "@/lib/domain/delivery-options";
@@ -24,7 +24,7 @@ function todayInIndia() {
 }
 
 export default async function DeliveryRunsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const actor = await getActor(crypto.randomUUID());
+  const actor = await requirePageActor(crypto.randomUUID());
   const raw = await searchParams;
   const input = operationListSchema.parse({ id: raw.id, code: raw.code, status: raw.status, page: raw.page ?? 1, limit: 50 });
   const canManage = hasPermission(actor, PERMISSIONS.deliveryManage);

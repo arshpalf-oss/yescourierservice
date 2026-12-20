@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { assertPermission, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { listAccessibleBranches } from "@/lib/domain/queries";
 import { listCustomers } from "@/lib/domain/customers";
@@ -11,7 +11,7 @@ import { serialize } from "@/lib/serialize";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "New Counter Booking" };
 export default async function NewBookingPage() {
-  const actor = await getActor(crypto.randomUUID()); assertPermission(actor, PERMISSIONS.bookingCreate);
+  const actor = await requirePageActor(crypto.randomUUID()); assertPermission(actor, PERMISSIONS.bookingCreate);
   const [branchDocs, settings] = await Promise.all([listAccessibleBranches(actor), getSettings()]);
   const customers = hasPermission(actor, PERMISSIONS.customerView) ? await listCustomers(actor) : [];
   const serviceTypes = (await RateCard.distinct("serviceType", { active: true, $or: [{ archivedAt: { $exists: false } }, { archivedAt: null }] })).filter((value): value is string => Boolean(value));

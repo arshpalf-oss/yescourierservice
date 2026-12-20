@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { listShipments } from "@/lib/domain/shipments";
 import { listAccessibleBranches } from "@/lib/domain/queries";
 import { shipmentListSchema } from "@/lib/validation/schemas";
@@ -14,7 +14,7 @@ import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Shipment Register" };
 export default async function ShipmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const actor = await getActor(crypto.randomUUID()); const raw = await searchParams;
+  const actor = await requirePageActor(crypto.randomUUID()); const raw = await searchParams;
   const input = shipmentListSchema.parse({ awb: raw.awb || undefined, status: raw.status || undefined, branchId: raw.branchId || undefined, from: raw.from || undefined, to: raw.to || undefined, page: raw.page ?? 1, limit: 25 });
   const [result, branchDocs] = await Promise.all([listShipments(actor, input), listAccessibleBranches(actor, undefined, true)]);
   const data = serialize(result); const branches = serialize(branchDocs.map((branch) => ({ _id: String(branch._id), name: branch.name, code: branch.code })));

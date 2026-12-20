@@ -10,6 +10,7 @@ import { auditLog } from "@/lib/security/audit";
 import { ConflictError, DomainError } from "@/lib/domain/errors";
 import type { initialSetupSchema } from "@/lib/validation/schemas";
 import { ROLES, ROLE_LABELS, type ActorContext } from "@/types/domain";
+import { assertSessionSecretConfigured, isSessionSecretConfigured } from "@/lib/auth/session";
 
 export const INITIAL_SETUP_MARKER_KEY = "system.initial-admin-setup";
 
@@ -58,13 +59,17 @@ async function initializeDefaultRoles(session: ClientSession): Promise<void> {
   })), { session });
 }
 
-export async function getInitialSetupStatus(): Promise<{ required: boolean; configured: boolean }> {
+export async function getInitialSetupStatus(): Promise<{ required: boolean; configured: boolean; sessionConfigured: boolean }> {
   await connectDB();
   const [marker, administrator] = await Promise.all([
     SystemSetting.exists({ key: INITIAL_SETUP_MARKER_KEY }),
     User.exists({ role: "super_admin" }),
   ]);
-  return { required: !marker && !administrator, configured: isInitialSetupSecretConfigured() };
+  return {
+    required: !marker && !administrator,
+    configured: isInitialSetupSecretConfigured(),
+    sessionConfigured: isSessionSecretConfigured(),
+  };
 }
 
 export async function completeInitialSetup(
@@ -72,6 +77,7 @@ export async function completeInitialSetup(
   context: InitialSetupContext,
 ): Promise<{ id: string; name: string; email: string; role: "super_admin" }> {
   assertSetupSecret(input.setupSecret);
+  assertSessionSecretConfigured();
   const passwordHash = await bcrypt.hash(input.password, 12);
 
   return withTransaction(async (session) => {

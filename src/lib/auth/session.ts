@@ -1,18 +1,29 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { SignJWT, jwtVerify } from "jose";
 import { connectDB } from "@/lib/db/connect";
 import { Role, User, type IUser } from "@/models/core";
 import { DEFAULT_ROLE_PERMISSIONS } from "@/lib/permissions";
 import { isRole, type ActorContext } from "@/types/domain";
-import { UnauthorizedError } from "@/lib/domain/errors";
+import { DomainError, UnauthorizedError } from "@/lib/domain/errors";
 
 export const SESSION_COOKIE = "ycs_session";
 export const SESSION_DURATION_SECONDS = 8 * 60 * 60;
 
-function secret(): Uint8Array {
+export function isSessionSecretConfigured(): boolean {
   const value = process.env.SESSION_SECRET;
-  if (!value || value.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
-  return new TextEncoder().encode(value);
+  return Boolean(value && value.length >= 32);
+}
+
+export function assertSessionSecretConfigured(): void {
+  if (!isSessionSecretConfigured()) {
+    throw new DomainError("SESSION_SECRET must be configured with at least 32 characters", 503, "SESSION_NOT_CONFIGURED");
+  }
+}
+
+function secret(): Uint8Array {
+  assertSessionSecretConfigured();
+  return new TextEncoder().encode(process.env.SESSION_SECRET ?? "");
 }
 
 export async function createSessionToken(user: IUser & { _id: unknown }): Promise<string> {
@@ -47,7 +58,7 @@ export async function clearSessionCookie(): Promise<void> {
   store.set(SESSION_COOKIE, "", { ...sessionCookieOptions(), maxAge: 0, expires: new Date(0) });
 }
 
-export async function getSessionUser(): Promise<(IUser & { _id: unknown }) | null> {
+export const getSessionUser = cache(async (): Promise<(IUser & { _id: unknown }) | null> => {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
@@ -61,11 +72,13 @@ export async function getSessionUser(): Promise<(IUser & { _id: unknown }) | nul
   } catch {
     return null;
   }
-}
+});
+
+const getActiveRole = cache(async (role: string) => Role.findOne({ key: role, active: true }).lean());
 
 export async function actorFromUser(user: IUser & { _id: unknown }, requestId: string): Promise<ActorContext> {
   if (!isRole(user.role)) throw new UnauthorizedError("This account has an invalid role");
-  const roleRecord = await Role.findOne({ key: user.role, active: true }).lean();
+  const roleRecord = await getActiveRole(user.role);
   return {
     userId: String(user._id), name: user.name, email: user.email, role: user.role,
     branchIds: (user.branchIds ?? []).map(String), regionIds: (user.regionIds ?? []).map(String),

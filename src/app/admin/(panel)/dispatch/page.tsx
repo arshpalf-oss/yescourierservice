@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, PackageCheck, ScanLine, Truck } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { listManifests } from "@/lib/domain/operations-query";
 import { canAccessBranch } from "@/lib/auth/scope";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Dispatch Center" };
 const input = (status: string) => operationListSchema.parse({ status, page: 1, limit: 100 });
 export default async function DispatchPage() {
-  const actor = await getActor(crypto.randomUUID());
+  const actor = await requirePageActor(crypto.randomUUID());
   const [drafts, sealed, dispatched, received] = await Promise.all([listManifests(actor, input("draft")), listManifests(actor, input("sealed")), listManifests(actor, input("dispatched")), listManifests(actor, input("received"))]);
   const groups = [
     { title: "Drafts being built", description: "Assign bags, verify physical counts and seal.", records: drafts.manifests.filter((item) => canAccessBranch(actor, item.origin) && hasPermission(actor, PERMISSIONS.manifestManage)), action: "Continue draft", icon: PackageCheck },

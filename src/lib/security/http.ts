@@ -42,13 +42,17 @@ export async function parseBody<S extends ZodType>(request: NextRequest, schema:
   return result.data;
 }
 
-export function publicError(error: unknown): { response: NextResponse; status: number } {
+export function publicError(error: unknown, requestId?: string): { response: NextResponse; status: number } {
   if (error instanceof ZodError) return { status: 422, response: NextResponse.json({ error: { code: "VALIDATION_ERROR", message: "Validation failed", details: error.flatten() } }, { status: 422 }) };
   if (error instanceof DomainError) return { status: error.status, response: NextResponse.json({ error: { code: error.code, message: error.message, details: error.details } }, { status: error.status }) };
   if (typeof error === "object" && error && "code" in error && error.code === 11000) {
     return { status: 409, response: NextResponse.json({ error: { code: "DUPLICATE_RECORD", message: "A record with this unique identifier already exists" } }, { status: 409 }) };
   }
-  console.error("Unhandled API error", { name: error instanceof Error ? error.name : "Unknown" });
+  console.error("Unhandled API error", {
+    requestId,
+    name: error instanceof Error ? error.name : "Unknown",
+    message: error instanceof Error ? error.message : "Unknown",
+  });
   return { status: 500, response: NextResponse.json({ error: { code: "INTERNAL_ERROR", message: "The request could not be completed. Quote the request ID when contacting support." } }, { status: 500 }) };
 }
 
@@ -73,7 +77,7 @@ export function apiRoute<RouteContext = unknown>(
       response.headers.set("cache-control", "no-store");
       return response;
     } catch (error) {
-      const { response } = publicError(error);
+      const { response } = publicError(error, id);
       response.headers.set("x-request-id", id);
       if (error instanceof RateLimitError) response.headers.set("retry-after", String((error.details as { retryAfter?: number })?.retryAfter ?? 60));
       if (error instanceof UnauthorizedError) response.headers.set("www-authenticate", "Cookie");
@@ -106,7 +110,7 @@ export function publicApiRoute(
       response.headers.set("cache-control", "no-store");
       return response;
     } catch (error) {
-      const { response } = publicError(error);
+      const { response } = publicError(error, id);
       response.headers.set("x-request-id", id);
       response.headers.set("cache-control", "no-store");
       if (error instanceof RateLimitError) response.headers.set("retry-after", String((error.details as { retryAfter?: number })?.retryAfter ?? 60));

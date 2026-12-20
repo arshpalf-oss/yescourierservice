@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { SystemSetting } from "@/models/core";
 import { connectDB } from "@/lib/db/connect";
 
@@ -75,12 +76,12 @@ function mergeDefaults<T>(defaults: T, saved: unknown): T {
   return output as T;
 }
 
-export async function getSettings(): Promise<AppSettings> {
+export const getSettings = cache(async (): Promise<AppSettings> => {
   await connectDB();
   const records = await SystemSetting.find({ key: { $in: Object.keys(DEFAULT_SETTINGS) } }).lean();
   const saved = Object.fromEntries(records.map((record) => [record.key, record.value]));
   return mergeDefaults(DEFAULT_SETTINGS, saved) as unknown as AppSettings;
-}
+});
 
 export async function getSetting<K extends SettingKey>(key: K): Promise<AppSettings[K]> {
   const settings = await getSettings();

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { listAccessibleBranches, listAssignableRiders } from "@/lib/domain/queries";
 import { ScanWorkbench } from "@/components/admin/scan-workbench";
@@ -8,7 +8,7 @@ import { serialize } from "@/lib/serialize";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Scan Workbench" };
 export default async function ScanPage({ searchParams }: { searchParams: Promise<{ awb?: string }> }) {
-  const actor = await getActor(crypto.randomUUID()); const { awb = "" } = await searchParams;
+  const actor = await requirePageActor(crypto.randomUUID()); const { awb = "" } = await searchParams;
   const [branchDocs, riderDocs] = await Promise.all([listAccessibleBranches(actor), listAssignableRiders(actor)]);
   const branches = branchDocs.map((branch) => ({ _id: String(branch._id), name: branch.name, code: branch.code, city: branch.city, locationType: branch.locationType }));
   const riders = riderDocs.map((rider) => ({ _id: String(rider._id), name: rider.name, email: rider.email, branchIds: rider.branchIds.map(String) }));

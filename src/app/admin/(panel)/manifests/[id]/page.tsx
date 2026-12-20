@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertTriangle, Boxes, CheckCircle2 } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { getManifest } from "@/lib/domain/operations-query";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { canAccessBranch } from "@/lib/auth/scope";
@@ -19,7 +19,7 @@ import { serialize } from "@/lib/serialize";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Manifest Detail" };
 export default async function ManifestDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const actor = await getActor(crypto.randomUUID()); let data: Awaited<ReturnType<typeof getManifest>>;
+  const { id } = await params; const actor = await requirePageActor(crypto.randomUUID()); let data: Awaited<ReturnType<typeof getManifest>>;
   try { data = serialize(await getManifest(id, actor)); } catch (error) { if (error instanceof NotFoundError) notFound(); throw error; }
   const { manifest, items, bags } = data; const originAccess = canAccessBranch(actor, manifest.origin); const destinationAccess = canAccessBranch(actor, manifest.destination);
   const canManage = hasPermission(actor, PERMISSIONS.manifestManage); const settings = await getSettings();

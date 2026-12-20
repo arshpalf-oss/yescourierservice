@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Boxes, ClipboardList, FileText, MapPin, PackageCheck, Route, UserRound } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { getShipmentDetail } from "@/lib/domain/shipments";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { getSettings } from "@/lib/domain/settings";
@@ -24,7 +24,7 @@ function AddressCard({ title, address }: { title: string; address: Address }) { 
 function Location({ label, value }: { label: string; value: { name: string; code: string; city: string } | null }) { return <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p><p className="mt-1 text-sm font-bold">{value?.name ?? "—"}</p><p className="text-xs text-slate-500">{value ? `${value.code} · ${value.city}` : ""}</p></div>; }
 
 export default async function ShipmentDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const actor = await getActor(crypto.randomUUID());
+  const { id } = await params; const actor = await requirePageActor(crypto.randomUUID());
   let detail: Detail;
   try { detail = serialize(await getShipmentDetail(id, actor)) as unknown as Detail; } catch (error) { if (error instanceof NotFoundError) notFound(); throw error; }
   const { shipment } = detail;

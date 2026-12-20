@@ -53,6 +53,8 @@ const FailedDeliveryAttemptSchema = new Schema<IFailedDeliveryAttempt>({
   createdAt: { type: Date, default: Date.now, immutable: true },
 }, { timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
 FailedDeliveryAttemptSchema.index({ shipment: 1, attemptNumber: 1 }, { unique: true });
+FailedDeliveryAttemptSchema.index({ location: 1, attemptedAt: -1 });
+FailedDeliveryAttemptSchema.index({ reason: 1, outcome: 1, attemptedAt: -1 });
 appendOnly(FailedDeliveryAttemptSchema);
 
 export interface IReturnToOriginRecord {
@@ -67,6 +69,8 @@ const ReturnSchema = new Schema<IReturnToOriginRecord>({
   status: { type: String, enum: ["initiated", "bagged", "manifested", "in_transit", "received_origin", "returned_to_sender", "cancelled"], default: "initiated", index: true }, manifest: { type: Schema.Types.ObjectId, ref: "Manifest" }, history: [Schema.Types.Mixed],
 }, schemaOptions);
 ReturnSchema.index({ status: 1, fromBranch: 1, createdAt: -1 });
+ReturnSchema.index({ fromBranch: 1, createdAt: -1 });
+ReturnSchema.index({ toBranch: 1, createdAt: -1 });
 
 export const DeliveryRun = getModel<IDeliveryRun>("DeliveryRun", DeliveryRunSchema);
 export const DeliveryRunItem = getModel<IDeliveryRunItem>("DeliveryRunItem", DeliveryRunItemSchema);

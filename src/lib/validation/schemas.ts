@@ -177,6 +177,7 @@ export const pickupRequestUpdateSchema = z.object({
 export const reportQuerySchema = z.object({
   report: z.enum(["shipment-volume", "ageing", "delivery-performance", "failed-reasons", "returns", "throughput", "rider-performance", "manifest-discrepancies", "credit-outstanding", "revenue", "price-overrides", "invoice-status", "audit"]),
   from: z.string().date().optional(), to: z.string().date().optional(), branchId: objectId.optional(), customerId: objectId.optional(), city: z.string().trim().max(100).optional(), state: z.string().trim().max(100).optional(), serviceType: z.string().trim().max(50).optional(), routeId: objectId.optional(), riderId: objectId.optional(), format: z.enum(["json", "csv"]).default("json"),
+  page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(5).max(500).default(100),
 }).strict();
 
 export const invoiceCreateSchema = z.object({ customerId: objectId, shipmentIds: z.array(objectId).min(1).max(500), issueDate: z.string().date(), dueDate: z.string().date(), notes: z.string().trim().max(1000).optional() }).strict().refine((v) => v.dueDate >= v.issueDate, { message: "Due date cannot precede issue date", path: ["dueDate"] });
@@ -200,3 +201,10 @@ export const archiveSchema = z.object({ reason: z.string().trim().min(5).max(100
 export const invoicePaymentSchema = z.object({ invoiceId: objectId, branchId: objectId, amount: positiveMoney, paymentMode: z.enum(["cash", "upi_manual", "bank_manual"]), reference: z.string().trim().min(3).max(150), reason: z.string().trim().min(5).max(1000) }).strict();
 export const invoiceAdjustmentSchema = z.object({ status: z.enum(["cancelled", "credit_note"]), reason: z.string().trim().min(5).max(1000) }).strict();
 export const remittanceReconcileSchema = z.object({ reason: z.string().trim().min(5).max(1000) }).strict();
+
+export const adminListSchema = z.object({
+  q: z.string().trim().max(100).optional(), status: z.string().trim().max(50).optional(),
+  role: z.string().trim().max(50).optional(), branchId: objectId.optional(), customerId: objectId.optional(),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  limit: z.coerce.number().int().min(5).max(100).default(25),
+}).strict();

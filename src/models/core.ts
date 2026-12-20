@@ -95,6 +95,7 @@ const CustomerSchema = new Schema<ICustomer>({
   approvedBy: { type: Schema.Types.ObjectId, ref: "User" }, archivedAt: Date,
 }, schemaOptions);
 CustomerSchema.index({ name: "text", mobile: "text", company: "text" });
+CustomerSchema.index({ homeBranch: 1, archivedAt: 1, name: 1 });
 
 export interface IRateCard {
   name: string; code: string; active: boolean; priority: number; originBranch?: Types.ObjectId; destinationBranch?: Types.ObjectId;
@@ -113,6 +114,8 @@ const RateCardSchema = new Schema<IRateCard>({
   handlingSurcharge: { type: Number, default: 0, min: 0 }, additionalKgPrice: { type: Number, default: 0, min: 0 }, discountType: { type: String, enum: ["fixed", "percent"], default: "fixed" }, discountValue: { type: Number, default: 0, min: 0 },
   validFrom: Date, validUntil: Date, archivedAt: Date,
 }, schemaOptions);
+RateCardSchema.index({ active: 1, archivedAt: 1, priority: -1, code: 1 });
+RateCardSchema.index({ originBranch: 1, destinationBranch: 1, active: 1 });
 
 export interface ICustomerRateCard { customer: Types.ObjectId; rateCard: Types.ObjectId; priority: number; active: boolean; validFrom?: Date; validUntil?: Date; }
 const CustomerRateCardSchema = new Schema<ICustomerRateCard>({
