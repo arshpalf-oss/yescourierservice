@@ -41,6 +41,8 @@ const AuditSchema = new Schema<IAdminAuditLog>({
 AuditSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
 AuditSchema.index({ "actor.id": 1, createdAt: -1 });
 AuditSchema.index({ createdAt: -1 });
+AuditSchema.index({ branch: 1, createdAt: -1 });
+AuditSchema.index({ region: 1, createdAt: -1 });
 appendOnly(AuditSchema);
 
 export interface IPickupRequest {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { InitialSetupForm } from "@/components/admin/initial-setup-form";
 import { ErrorState } from "@/components/shared/data-state";
+import { SessionConfigNotice } from "@/components/shared/session-config-notice";
 import { Logo } from "@/components/shared/logo";
 import { getInitialSetupStatus } from "@/lib/domain/initial-setup";
 
@@ -23,11 +24,15 @@ export default async function InitialSetupPage() {
   }
 
   if (!status.required) {
+    if (!status.sessionConfigured) {
+      return <SetupFrame><SessionConfigNotice /><p className="mt-5 text-center text-xs"><Link href="/admin/login" className="font-bold text-teal-700">Back to staff sign in</Link></p></SetupFrame>;
+    }
     return <SetupFrame><div className="mt-8 rounded-2xl border border-teal-200 bg-teal-50 p-6 text-teal-950"><CheckCircle2 className="h-8 w-8 text-teal-700" /><h2 className="mt-4 text-xl font-black">Setup already completed</h2><p className="mt-2 text-sm leading-6">The initial administrator already exists. This setup page is locked and cannot create another administrator.</p><Link href="/admin/login" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-teal-700 px-5 text-sm font-bold text-white">Go to staff sign in</Link></div></SetupFrame>;
   }
 
-  if (!status.configured) {
-    return <SetupFrame><div className="mt-8"><ErrorState title="Setup secret required" description="Add SETUP_SECRET to the server environment using a unique random value of at least 32 characters, then reload this page." /></div><p className="mt-5 text-center text-xs"><Link href="/admin/login" className="font-bold text-teal-700">Back to staff sign in</Link></p></SetupFrame>;
+  if (!status.configured || !status.sessionConfigured) {
+    const missing = [!status.configured ? "SETUP_SECRET" : "", !status.sessionConfigured ? "SESSION_SECRET" : ""].filter(Boolean).join(" and ");
+    return <SetupFrame><div className="mt-8"><ErrorState title="Setup configuration required" description={`Add ${missing} to the server environment. Use a unique random value of at least 32 characters for each variable, then redeploy and reload this page.`} /></div><p className="mt-5 text-center text-xs"><Link href="/admin/login" className="font-bold text-teal-700">Back to staff sign in</Link></p></SetupFrame>;
   }
 
   return <SetupFrame><InitialSetupForm /></SetupFrame>;

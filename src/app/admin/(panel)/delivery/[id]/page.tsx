@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, MapPin, Phone, Truck, UserRound } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { getDeliveryRun } from "@/lib/domain/operations-query";
 import { deliveryOptions } from "@/lib/domain/delivery-options";
 import { getSettings } from "@/lib/domain/settings";
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Delivery Run Detail" };
 
 export default async function DeliveryRunDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const actor = await getActor(crypto.randomUUID());
+  const actor = await requirePageActor(crypto.randomUUID());
   let data: Awaited<ReturnType<typeof getDeliveryRun>>;
   try { data = serialize(await getDeliveryRun(id, actor)); } catch (error) { if (error instanceof NotFoundError) notFound(); throw error; }
   const { run, items, itemTotal } = data;

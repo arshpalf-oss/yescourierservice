@@ -2,13 +2,14 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/db/connect";
 import { User } from "@/models/core";
 import { loginSchema } from "@/lib/validation/schemas";
-import { actorFromUser, createSessionToken, setSessionCookie } from "@/lib/auth/session";
+import { actorFromUser, assertSessionSecretConfigured, createSessionToken, setSessionCookie } from "@/lib/auth/session";
 import { auditLog } from "@/lib/security/audit";
 import { consumeRateLimit, hashRateLimitKey } from "@/lib/security/rate-limit";
 import { apiJson, clientIp, parseBody, publicApiRoute } from "@/lib/security/http";
 import { UnauthorizedError } from "@/lib/domain/errors";
 
 export const POST = publicApiRoute(async (request, { requestId }) => {
+  assertSessionSecretConfigured();
   await connectDB();
   const input = await parseBody(request, loginSchema);
   const ip = clientIp(request);

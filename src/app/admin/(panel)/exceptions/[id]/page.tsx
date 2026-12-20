@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertTriangle, Paperclip, ShieldCheck } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { getException } from "@/lib/domain/operations-query";
 import { canAccessBranch } from "@/lib/auth/scope";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Exception Case" };
 const severityClass: Record<string, string> = { low: "bg-slate-100 text-slate-700", medium: "bg-blue-100 text-blue-800", high: "bg-amber-100 text-amber-900", critical: "bg-red-100 text-red-800" };
 
 export default async function ExceptionDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const actor = await getActor(crypto.randomUUID()); let record: Awaited<ReturnType<typeof getException>>;
+  const { id } = await params; const actor = await requirePageActor(crypto.randomUUID()); let record: Awaited<ReturnType<typeof getException>>;
   try { record = await getException(id, actor); } catch (error) { if (error instanceof NotFoundError) notFound(); throw error; }
   const global = ["super_admin", "national_operations"].includes(actor.role);
   const locationAccess = record.branch ? canAccessBranch(actor, record.branch) : record.regionId ? global || (actor.role === "regional_manager" && actor.regionIds.includes(record.regionId)) : false;

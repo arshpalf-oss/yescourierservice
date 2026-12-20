@@ -37,6 +37,8 @@ const ShipmentSchema = new Schema<IShipment>({
 ShipmentSchema.index({ invoice: 1 });
 ShipmentSchema.index({ currentStatus: 1, updatedAt: -1 });
 ShipmentSchema.index({ currentBranch: 1, currentStatus: 1, updatedAt: -1 });
+ShipmentSchema.index({ currentBranch: 1, bookingDate: -1 });
+ShipmentSchema.index({ destinationBranch: 1, bookingDate: -1 });
 ShipmentSchema.index({ originBranch: 1, destinationBranch: 1, bookingDate: -1 });
 ShipmentSchema.index({ "customerAccountSnapshot.customerId": 1, bookingDate: -1 });
 ShipmentSchema.index({ "senderSnapshot.mobile": 1, bookingDate: -1 });
@@ -89,6 +91,8 @@ const ManifestSchema = new Schema<IManifest>({
 }, schemaOptions);
 ManifestSchema.index({ status: 1, destination: 1, createdAt: -1 });
 ManifestSchema.index({ origin: 1, status: 1, createdAt: -1 });
+ManifestSchema.index({ origin: 1, createdAt: -1 });
+ManifestSchema.index({ destination: 1, createdAt: -1 });
 
 export interface IManifestItem {
   manifest: Types.ObjectId; shipment?: Types.ObjectId; bag?: Types.ObjectId; awbNumber?: string; expected: boolean; received: boolean;

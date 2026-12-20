@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertTriangle, ArrowRight, Boxes, CircleDollarSign, Clock3, PackageCheck, PackageSearch, Route, ScanLine, TrendingUp, Truck } from "lucide-react";
-import { getActor } from "@/lib/auth/session";
+import { requirePageActor } from "@/lib/auth/page";
 import { dashboardData } from "@/lib/domain/reports";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -11,7 +11,7 @@ import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export default async function AdminDashboardPage() {
-  const actor = await getActor(crypto.randomUUID()); const data = await dashboardData(actor);
+  const actor = await requirePageActor(crypto.randomUUID()); const data = await dashboardData(actor);
   if (data.scope === "rider") redirect("/rider/dashboard");
   const metrics = data.metrics;
   const cards = [

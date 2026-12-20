@@ -34,8 +34,10 @@ import { completeInitialSetup, getInitialSetupStatus, INITIAL_SETUP_MARKER_KEY }
 import { initialSetupSchema } from "@/lib/validation/schemas";
 import { ROLES } from "@/types/domain";
 
-const originalSecret = process.env.SETUP_SECRET;
+const originalSetupSecret = process.env.SETUP_SECRET;
+const originalSessionSecret = process.env.SESSION_SECRET;
 const secret = "0123456789abcdef0123456789abcdef";
+const sessionSecret = "abcdef0123456789abcdef0123456789";
 const input = {
   setupSecret: secret,
   name: "Asha Administrator",
@@ -47,14 +49,17 @@ const context = { requestId: "request-setup-1", ip: "127.0.0.1", userAgent: "vit
 const user = { _id: "64b000000000000000000099", name: input.name, email: input.email, role: "super_admin", active: true };
 
 afterAll(() => {
-  if (originalSecret === undefined) delete process.env.SETUP_SECRET;
-  else process.env.SETUP_SECRET = originalSecret;
+  if (originalSetupSecret === undefined) delete process.env.SETUP_SECRET;
+  else process.env.SETUP_SECRET = originalSetupSecret;
+  if (originalSessionSecret === undefined) delete process.env.SESSION_SECRET;
+  else process.env.SESSION_SECRET = originalSessionSecret;
 });
 
 describe("one-time initial staff setup", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     process.env.SETUP_SECRET = secret;
+    process.env.SESSION_SECRET = sessionSecret;
     mocks.connectDB.mockResolvedValue({});
     mocks.withTransaction.mockImplementation(async (work: (session: unknown) => Promise<unknown>) => work(mocks.session));
     mocks.hash.mockResolvedValue("bcrypt-password-hash");
@@ -73,11 +78,11 @@ describe("one-time initial staff setup", () => {
   });
 
   it("reports setup as required only when neither a marker nor an administrator exists", async () => {
-    await expect(getInitialSetupStatus()).resolves.toEqual({ required: true, configured: true });
+    await expect(getInitialSetupStatus()).resolves.toEqual({ required: true, configured: true, sessionConfigured: true });
     expect(mocks.connectDB).toHaveBeenCalledOnce();
 
     mocks.userExists.mockReturnValue(query({ _id: user._id }));
-    await expect(getInitialSetupStatus()).resolves.toEqual({ required: false, configured: true });
+    await expect(getInitialSetupStatus()).resolves.toEqual({ required: false, configured: true, sessionConfigured: true });
   });
 
   it("creates a safe Super Admin, default roles, a completion marker, and an audit record", async () => {
@@ -129,6 +134,18 @@ describe("one-time initial staff setup", () => {
       code: "SETUP_NOT_CONFIGURED",
     });
     expect(mocks.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it("requires session configuration before hashing or creating the administrator", async () => {
+    delete process.env.SESSION_SECRET;
+    await expect(getInitialSetupStatus()).resolves.toEqual({ required: true, configured: true, sessionConfigured: false });
+    await expect(completeInitialSetup(input, context)).rejects.toMatchObject({
+      status: 503,
+      code: "SESSION_NOT_CONFIGURED",
+    });
+    expect(mocks.hash).not.toHaveBeenCalled();
+    expect(mocks.withTransaction).not.toHaveBeenCalled();
+    expect(mocks.userCreate).not.toHaveBeenCalled();
   });
 
   it("locks setup when a completion marker already exists", async () => {

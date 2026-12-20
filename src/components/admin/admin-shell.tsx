@@ -27,7 +27,7 @@ const groups = [
   { label: "Insights", items: [{ href: "/admin/reports", label: "Reports & CSV", icon: BarChart3, permission: PERMISSIONS.reportsView }, { href: "/admin/audit-log", label: "Audit history", icon: FileText, permission: PERMISSIONS.auditView }] },
   { label: "Administration", items: [
     { href: "/admin/users", label: "Users", icon: Users, permission: PERMISSIONS.userManage }, { href: "/admin/roles", label: "Roles & permissions", icon: ShieldCheck, permission: PERMISSIONS.roleManage },
-    { href: "/admin/rate-cards", label: "Rate cards", icon: CircleDollarSign, permission: PERMISSIONS.networkView }, { href: "/admin/pickup-requests", label: "Pickup requests", icon: ClipboardList, permission: PERMISSIONS.pickupManage },
+    { href: "/admin/rate-cards", label: "Rate cards", permission: PERMISSIONS.rateCardManage, icon: CircleDollarSign }, { href: "/admin/pickup-requests", label: "Pickup requests", icon: ClipboardList, permission: PERMISSIONS.pickupManage },
     { href: "/admin/website-content", label: "Website content", icon: FileText, permission: PERMISSIONS.contentManage }, { href: "/admin/settings", label: "Settings", icon: Settings, permission: PERMISSIONS.settingsManage },
   ] },
 ];

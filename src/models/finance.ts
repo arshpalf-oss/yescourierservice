@@ -21,6 +21,7 @@ const RemittanceSchema = new Schema<IRemittance>({
   remittanceNumber: { type: String, required: true, unique: true }, branch: { type: Schema.Types.ObjectId, ref: "Branch", required: true }, financeUser: { type: Schema.Types.ObjectId, ref: "User", required: true }, amount: { type: Number, required: true, min: 0.01 },
   collectionIds: [{ type: Schema.Types.ObjectId, ref: "CashCollection" }], reference: { type: String, required: true }, status: { type: String, enum: ["submitted", "reconciled", "rejected"], default: "submitted", index: true }, notes: String,
 }, schemaOptions);
+RemittanceSchema.index({ branch: 1, status: 1, createdAt: -1 });
 
 export interface IInvoice {
   invoiceNumber: string; customer: Types.ObjectId; shipmentIds: Types.ObjectId[]; subtotal: number; taxTotal: number; discountTotal: number;
