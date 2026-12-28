@@ -61,6 +61,7 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     const root = document.documentElement;
     root.dataset.accent = preferences.accent;
     root.dataset.density = preferences.density;
+    root.dataset.headerTheme = preferences.headerTheme;
     root.dataset.motion = preferences.motion ? "full" : "reduced";
     try {
       window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(preferences));

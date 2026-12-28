@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Boxes, ChevronDown, ClipboardList, FileText, Gauge, LogOut, MapPin, Menu, PackageSearch, Plus, RefreshCw, Route, ScanLine, Search, Settings, Truck, Users, WalletCards, X } from "lucide-react";
+import { ArrowUpDown, Bell, Boxes, ChevronDown, ClipboardList, FileText, Gauge, LogOut, MapPin, Menu, PackageSearch, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Route, ScanLine, Search, Settings, Truck, Users, WalletCards, X } from "lucide-react";
 import { PwaStatus } from "@/components/shared/pwa-status";
+import { useAppearance } from "@/components/shared/appearance-provider";
 import { apiRequest, errorMessage } from "@/components/shared/api-client";
+import { sortNavigationItems } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
 import { LocationSwitcher, type LocationOption } from "./location-switcher";
 import type { ActorContext } from "@/types/domain";
 
@@ -54,9 +57,15 @@ const allowed = (user: SessionUser | null, permission: string) => !!user && (use
 export function AdminShell({ actor, branches, activeBranch, children }: { actor: ActorContext; branches: LocationOption[]; activeBranch: LocationOption | null; children: React.ReactNode }) {
   const user: SessionUser = actor;
   const pathname = usePathname(); const router = useRouter();
+  const { preferences, updatePreferences } = useAppearance();
+  const collapsed = preferences.navigationCollapsed;
+  const navigationSort = preferences.navigationSort;
   const [menu, setMenu] = useState(false); const [search, setSearch] = useState(false);
   const [notificationCount, setNotificationCount] = useState(0);
-  const links = useMemo(() => OPERATIONS_LINKS.filter((link) => allowed(user, link.permission)), [user]);
+  const links = useMemo(() => sortNavigationItems(OPERATIONS_LINKS.filter((link) => allowed(user, link.permission)), navigationSort), [user, navigationSort]);
+  const headerHover = "admin-header-hover";
+  const headerMuted = "admin-header-muted";
+  const headerBorder = "admin-header-border";
   const refreshNotifications = useCallback(async () => {
     try { const result = await apiRequest<{ unreadCount: number }>("/api/v1/notifications?read=unread&limit=1"); setNotificationCount(result.unreadCount); } catch { /* the bell still opens the durable inbox */ }
   }, []);
@@ -66,26 +75,35 @@ export function AdminShell({ actor, branches, activeBranch, children }: { actor:
   async function logout() { try { await apiRequest("/api/v1/auth/logout", { method: "POST", body: "{}" }); } finally { router.replace("/login"); router.refresh(); } }
   return <div className="min-h-screen bg-slate-100 text-slate-900">
     <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[80] focus:bg-white focus:p-3">Skip to content</a>
-    <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950 text-white shadow-lg">
-      <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-3 px-4 lg:px-6">
-        <button className="rounded-lg p-2 hover:bg-slate-800 lg:hidden" onClick={() => setMenu(!menu)} aria-label="Open navigation" aria-expanded={menu}><Menu size={22} /></button>
-        <Link href="/admin" className="flex min-w-0 items-center gap-2 font-bold"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-orange-500"><Truck size={21} /></span><span className="hidden sm:inline">Yes Courier<span className="block text-[10px] font-medium tracking-widest text-slate-400">OPERATIONS</span></span></Link>
-        <button onClick={() => setSearch(true)} className="ml-auto flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 text-left text-sm text-slate-400 hover:border-slate-500 sm:max-w-md" aria-label="Search AWB, tracking ID, branch or PIN"><Search size={17} /><span className="truncate">Search AWB, branch or PIN…</span><kbd className="ml-auto hidden rounded border border-slate-600 px-1.5 text-[10px] md:inline">/</kbd></button>
-        <Link href="/admin/scan" className="hidden h-10 items-center gap-2 rounded-lg bg-orange-500 px-3 text-sm font-semibold hover:bg-orange-400 md:flex"><ScanLine size={17} /> Scan</Link>
-        <Link href="/admin/notifications" onClick={() => void refreshNotifications()} className="relative rounded-lg p-2.5 hover:bg-slate-800" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}><Bell size={20} />{notificationCount > 0 && <span className="absolute right-0 top-0 rounded-full bg-orange-500 px-1.5 text-[10px] font-bold">{notificationCount > 99 ? "99+" : notificationCount}</span>}</Link>
-        <div className="hidden items-center gap-2 border-l border-slate-700 pl-3 lg:flex"><div className="max-w-36 truncate text-right"><p className="truncate text-sm font-medium">{user.name}</p><p className="truncate text-xs capitalize text-slate-400">{user.role.replaceAll("_", " ")}</p></div><button onClick={logout} className="rounded-lg p-2 text-slate-300 hover:bg-slate-800 hover:text-white" aria-label="Log out"><LogOut size={18} /></button></div>
+    <header className={cn("admin-header sticky top-0 z-[60] flex h-[var(--admin-header-height)] flex-col border-b", headerBorder)}>
+      <div className="mx-auto flex h-16 w-full shrink-0 max-w-[1600px] items-center gap-3 px-4 lg:px-6">
+        <button className={cn("rounded-lg p-2 lg:hidden", headerHover)} onClick={() => setMenu(!menu)} aria-label={menu ? "Close navigation" : "Open navigation"} aria-expanded={menu}><Menu size={22} /></button>
+        <Link href="/admin" className="flex min-w-0 items-center gap-2 font-bold"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-accent-600 text-white"><Truck size={21} /></span><span className="hidden sm:inline">Yes Courier<span className={cn("block text-[10px] font-medium tracking-widest", headerMuted)}>OPERATIONS</span></span></Link>
+        <button onClick={() => setSearch(true)} className="admin-header-search ml-auto flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border px-3 text-left text-sm sm:max-w-md" aria-label="Search AWB, tracking ID, branch or PIN"><Search size={17} /><span className="truncate">Search AWB, branch or PIN…</span><kbd className="admin-header-kbd ml-auto hidden rounded border px-1.5 text-[10px] md:inline">/</kbd></button>
+        <Link href="/admin/scan" className="hidden h-10 items-center gap-2 rounded-lg bg-accent-600 px-3 text-sm font-semibold text-white hover:bg-accent-700 md:flex"><ScanLine size={17} /> Scan</Link>
+        <Link href="/admin/notifications" onClick={() => void refreshNotifications()} className={cn("relative rounded-lg p-2.5", headerHover)} aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}><Bell size={20} />{notificationCount > 0 && <span className="absolute right-0 top-0 rounded-full bg-accent-600 px-1.5 text-[10px] font-bold text-white">{notificationCount > 99 ? "99+" : notificationCount}</span>}</Link>
+        <div className="admin-header-user hidden items-center gap-2 border-l pl-3 lg:flex"><div className="max-w-36 truncate text-right"><p className="truncate text-sm font-medium">{user.name}</p><p className={cn("truncate text-xs capitalize", headerMuted)}>{user.role.replaceAll("_", " ")}</p></div><button onClick={logout} className={cn("rounded-lg p-2", headerMuted, headerHover)} aria-label="Log out"><LogOut size={18} /></button></div>
       </div>
-      <div className="border-t border-slate-800 px-4 py-2 lg:px-6"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
+      <div className={cn("flex min-h-0 flex-1 items-center border-t px-4 lg:px-6", headerBorder)}><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
     </header>
 
-    {menu && <button className="fixed inset-0 z-40 bg-slate-950/60 lg:hidden" onClick={() => setMenu(false)} aria-label="Close navigation overlay" />}
-    <aside className={`fixed bottom-0 left-0 top-[105px] z-50 w-72 overflow-y-auto border-r border-slate-200 bg-white p-4 transition-transform lg:translate-x-0 ${menu ? "translate-x-0" : "-translate-x-full"}`}>
-      <div className="mb-3 flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Operations menu</p><button className="p-1 lg:hidden" onClick={() => setMenu(false)} aria-label="Close navigation"><X size={18} /></button></div>
-      <nav aria-label="Admin navigation" className="space-y-1">{links.map(({ href, label, icon: Icon }) => { const active = href === "/admin" ? pathname === href : pathname.startsWith(href); return <Link key={href} href={href} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${active ? "bg-orange-50 text-orange-700" : "text-slate-600 hover:bg-slate-100"}`}><Icon size={18} />{label}{active && <span className="ml-auto h-2 w-2 rounded-full bg-orange-500" />}</Link>; })}</nav>
-      <div className="mt-5 border-t pt-4"><PwaStatus /></div>
+    {menu && <button className="fixed inset-0 z-[45] bg-slate-950/60 lg:hidden" onClick={() => setMenu(false)} aria-label="Close navigation overlay" />}
+    <aside id="admin-sidebar" className={cn("fixed bottom-0 left-0 top-[var(--admin-header-height)] z-50 flex w-72 flex-col overflow-y-auto overscroll-contain border-r border-slate-200 bg-white p-4 transition-[transform,width,padding] duration-200 lg:translate-x-0", collapsed ? "lg:w-20 lg:p-3" : "lg:w-72", menu ? "translate-x-0" : "-translate-x-full")}>
+      <div className={cn("mb-3 flex items-center gap-2", collapsed ? "lg:flex-col" : "justify-between")}>
+        <p className={cn("text-xs font-bold uppercase tracking-wider text-slate-500", collapsed && "lg:sr-only")}>Operations menu</p>
+        <div className={cn("flex items-center gap-1", collapsed && "lg:flex-col")}>
+          <button type="button" onClick={() => updatePreferences({ navigationCollapsed: !collapsed })} className="hidden min-h-9 min-w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink lg:inline-flex" aria-label={collapsed ? "Expand navigation" : "Minimize navigation"} aria-expanded={!collapsed} aria-controls="admin-operations-navigation" title={collapsed ? "Expand navigation" : "Minimize navigation"}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
+          <button type="button" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden" onClick={() => setMenu(false)} aria-label="Close navigation"><X size={18} /></button>
+        </div>
+      </div>
+      <button type="button" onClick={() => updatePreferences({ navigationSort: navigationSort === "alpha" ? "workflow" : "alpha" })} className={cn("mb-3 flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-600 transition-colors hover:border-accent-400 hover:bg-accent-50 hover:text-accent-800", collapsed && "lg:justify-center lg:px-2")} aria-label={navigationSort === "alpha" ? "Use workflow navigation order" : "Sort navigation alphabetically"} aria-pressed={navigationSort === "alpha"} title={navigationSort === "alpha" ? "Sorted A–Z; switch to workflow order" : "Workflow order; sort A–Z"}>
+        <ArrowUpDown className="h-4 w-4 shrink-0" /><span className={cn(collapsed && "lg:sr-only")}>{navigationSort === "alpha" ? "Sorted A–Z" : "Workflow order"}</span><span className={cn("ml-auto text-[10px] font-black uppercase tracking-wide text-slate-400", collapsed && "lg:hidden")}>{navigationSort === "alpha" ? "A–Z" : "Sort"}</span>
+      </button>
+      <nav id="admin-operations-navigation" aria-label="Admin navigation" className="space-y-1">{links.map(({ href, label, icon: Icon }) => { const active = pathname === href || pathname.startsWith(`${href}/`); return <Link key={href} href={href} onClick={() => setMenu(false)} title={label} aria-current={active ? "page" : undefined} className={cn("relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors", active ? "bg-accent-50 text-accent-800" : "text-slate-600 hover:bg-slate-100 hover:text-ink", collapsed && "lg:justify-center lg:px-2")}><Icon size={18} className="shrink-0" /><span className={cn("min-w-0 flex-1 truncate", collapsed && "lg:sr-only")}>{label}</span>{active && <span className={cn("ml-auto h-2 w-2 shrink-0 rounded-full bg-accent-600", collapsed && "lg:absolute lg:right-1 lg:top-1 lg:ml-0")} />}</Link>; })}</nav>
+      <div className={cn("mt-5 border-t pt-4", collapsed && "lg:hidden")}><PwaStatus compact={collapsed} /></div>
       <button onClick={logout} className="mt-4 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100 lg:hidden"><LogOut size={18} /> Log out</button>
     </aside>
-    <main id="main-content" className="mx-auto max-w-[1600px] px-4 pb-28 pt-5 sm:px-6 lg:ml-72 lg:pb-8 lg:pt-6">{children}</main>
+    <div className={cn("transition-[padding] duration-200", collapsed ? "lg:pl-20" : "lg:pl-72")}><main id="main-content" className="mx-auto w-full max-w-[1600px] px-4 pb-28 pt-5 sm:px-6 lg:pb-8 lg:pt-6">{children}</main></div>
     <nav aria-label="Mobile quick access" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,.08)] backdrop-blur lg:hidden">
       <QuickLink href="/admin/dashboard" label="Home" icon={Gauge} active={pathname === "/admin/dashboard"} />
       <QuickLink href="/admin/bookings" label="Book" icon={Plus} active={pathname.startsWith("/admin/bookings")} />
@@ -98,7 +116,7 @@ export function AdminShell({ actor, branches, activeBranch, children }: { actor:
 }
 
 function QuickLink({ href, label, icon: Icon, active, primary }: { href: string; label: string; icon: typeof Gauge; active: boolean; primary?: boolean }) {
-  return <Link href={href} className={`relative flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium ${active ? "text-orange-600" : "text-slate-600"}`}><span className={primary ? "-mt-7 grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-white shadow-lg ring-4 ring-white" : ""}><Icon size={primary ? 24 : 21} /></span>{label}</Link>;
+  return <Link href={href} className={`relative flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium ${active ? "text-accent-600" : "text-slate-600"}`}><span className={primary ? "-mt-7 grid h-12 w-12 place-items-center rounded-2xl bg-accent-600 text-white shadow-lg ring-4 ring-white" : ""}><Icon size={primary ? 24 : 21} /></span>{label}</Link>;
 }
 
 type SearchResults = { shipments: { _id: string; awbNumber: string; trackingId?: string; currentStatus: string; destinationCity?: string }[]; branches: { _id: string; name: string; code: string; city: string; state: string }[]; pin?: { pinCode: string; serviceable: boolean; message: string; areas: { areaName: string; branch: { name: string; code: string }; deliveryDays?: number }[] } };

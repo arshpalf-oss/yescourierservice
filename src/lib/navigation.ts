@@ -1,3 +1,11 @@
+export function sortNavigationItems<T extends { label: string }>(items: readonly T[], mode: "workflow" | "alpha"): T[] {
+  if (mode === "workflow") return [...items];
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => left.item.label.localeCompare(right.item.label, "en", { sensitivity: "base" }) || left.index - right.index)
+    .map(({ item }) => item);
+}
+
 export function safeInternalPath(
   requested: string | null | undefined,
   fallback: string,

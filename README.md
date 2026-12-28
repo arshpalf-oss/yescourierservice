@@ -35,6 +35,10 @@ npm run start
 - **Registers:** delivery areas, employees, load intimations, household goods, third-party consents, E-Way Bills, customers, invoices, credit/COD, ledger, accounting, notifications, and audit history. Register screens use the same scoped domain services as their APIs.
 - **Customer tracking:** `/track?awb=...` provides a customer-safe shipment dashboard and timeline. It deliberately excludes exact addresses, financial values, staff details, internal notes, and non-public events.
 
+## Workspace appearance and navigation
+
+The admin header defaults to the dark operations theme and can be switched to a light theme under **Customize**. The selected YCS red/blue accent applies to the header and navigation. The left navbar includes a **Workflow order / Sorted A–Z** control and a desktop minimize button that collapses it to an icon rail while adjusting the main content offset. These choices are saved on the current device with the other appearance preferences. Mobile retains the full-width navigation drawer and bottom quick-access bar. Sorting changes presentation only; it never changes role permissions or authorized data.
+
 ## Scanning and idempotency
 
 `/admin/scan` opens durable scan sessions. The camera supports continuous decoding, automatic submission through the existing scan-item API, immediate repeat-frame suppression, and per-camera-run code deduplication. Pause, resume, and end are session operations; leaving the active scanning form stops the camera. Typed/pasted codes remain available when camera access is unavailable.
@@ -79,9 +83,9 @@ Notifications are durable in-app events only. Document upload fails honestly whi
 
 ## Verification recorded for this pass
 
-- `npx tsc --noEmit --incremental false` — passed.
+- `npm run typecheck` — passed.
 - `npm run lint` — passed.
-- `npm test` — **32 files, 133 tests passed**.
+- `npm test` — **32 files, 135 tests passed**.
 - `npm run build` — passed; **62 pages** generated.
 - `git diff --check` — passed.
 - Production preview started on `0.0.0.0:3000`; `/manifest.webmanifest`, `/sw.js`, and `/icon.png` returned HTTP 200. Dynamic `/` and `/api/v1/app-version` returned HTTP 500 because this workspace has no `MONGODB_URI`; the preview was stopped. These are environment failures, not passing dynamic smoke tests.

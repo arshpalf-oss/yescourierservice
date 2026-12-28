@@ -13,10 +13,10 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#151d3f" };
 
-const appearanceBootstrap = `(function(){try{var p=JSON.parse(localStorage.getItem("ycs-appearance-v1")||"{}");var r=document.documentElement;r.dataset.accent=p.accent==="blue"?"blue":"red";r.dataset.density=p.density==="compact"?"compact":"comfortable";r.dataset.motion=p.motion===false?"reduced":"full";}catch(e){var r=document.documentElement;r.dataset.accent="red";r.dataset.density="comfortable";r.dataset.motion="full";}})();`;
+const appearanceBootstrap = `(function(){try{var p=JSON.parse(localStorage.getItem("ycs-appearance-v1")||"{}");var r=document.documentElement;r.dataset.accent=p.accent==="blue"?"blue":"red";r.dataset.density=p.density==="compact"?"compact":"comfortable";r.dataset.headerTheme=p.headerTheme==="light"?"light":"dark";r.dataset.motion=p.motion===false?"reduced":"full";}catch(e){var r=document.documentElement;r.dataset.accent="red";r.dataset.density="comfortable";r.dataset.headerTheme="dark";r.dataset.motion="full";}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" data-accent="red" data-density="comfortable" data-motion="full" suppressHydrationWarning>
+  return <html lang="en" data-accent="red" data-density="comfortable" data-header-theme="dark" data-motion="full" suppressHydrationWarning>
     <head><script id="ycs-appearance-bootstrap" dangerouslySetInnerHTML={{ __html: appearanceBootstrap }} /></head>
     <body><AppearanceProvider><ToastProvider>{children}<AppearanceSettings /><PwaRegistrar /></ToastProvider></AppearanceProvider></body>
   </html>;

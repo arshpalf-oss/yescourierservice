@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Check, RotateCcw, SlidersHorizontal, Volume2, X } from "lucide-react";
+import { Check, Moon, RotateCcw, SlidersHorizontal, Sun, Volume2, X } from "lucide-react";
 import { useAppearance } from "@/components/shared/appearance-provider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -67,6 +67,16 @@ export function AppearanceSettings() {
           className={cn("flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold capitalize transition-all", preferences.accent === accent ? "border-accent-600 bg-accent-50 text-accent-800 ring-1 ring-accent-600" : "border-slate-200 text-slate-600 hover:border-slate-400 hover:bg-slate-50")}
         ><span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: accent === "red" ? "#ed1c24" : "#31438c" }} />{accent === "red" ? "YCS red" : "YCS blue"}</button>)}
       </div></div>
+
+      <div className="mt-4 border-t pt-4"><p className="text-sm font-bold">Admin header theme</p><div role="group" className="mt-3 grid grid-cols-2 gap-2" aria-label="Admin header theme">
+        {(["dark", "light"] as const).map((headerTheme) => <button
+          type="button"
+          key={headerTheme}
+          aria-pressed={preferences.headerTheme === headerTheme}
+          onClick={() => updatePreferences({ headerTheme })}
+          className={cn("flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold capitalize transition-all", preferences.headerTheme === headerTheme ? "border-accent-600 bg-accent-50 text-accent-800 ring-1 ring-accent-600" : "border-slate-200 text-slate-600 hover:border-slate-400 hover:bg-slate-50")}
+        >{headerTheme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}{headerTheme}</button>)}
+      </div><p className="mt-2 text-xs leading-5 text-slate-500">Choose the dark operations header or a light header that matches the register pages.</p></div>
 
       <div className="mt-4 border-t pt-4"><p className="text-sm font-bold">Interface density</p><div role="group" aria-label="Interface density" className="mt-3 grid grid-cols-2 gap-2">
         {(["comfortable", "compact"] as const).map((density) => <button
