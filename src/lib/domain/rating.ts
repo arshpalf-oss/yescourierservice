@@ -4,7 +4,7 @@ import type { customerRateCardSchema, rateCardSchema } from "@/lib/validation/sc
 import type { z } from "zod";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/domain/errors";
-import { assertBranchAccess } from "@/lib/auth/scope";
+import { assertAssignedBranchAccess } from "@/lib/auth/scope";
 import { auditLog } from "@/lib/security/audit";
 import { withTransaction } from "@/lib/db/transaction";
 
@@ -20,7 +20,7 @@ async function assertRateCardAccess(actor: ActorContext, card: { originBranch?: 
   }
   const branches = await Branch.find({ _id: { $in: ids }, ...(activeOnly ? { active: true } : {}) }).select("region").lean();
   if (branches.length !== new Set(ids).size) throw new NotFoundError(activeOnly ? "Active rate-card branch" : "Rate-card branch");
-  branches.forEach((branch) => assertBranchAccess(actor, branch));
+  branches.forEach((branch) => assertAssignedBranchAccess(actor, branch));
 }
 
 function validateRate(input: z.infer<typeof rateCardSchema>) {
@@ -71,7 +71,7 @@ export async function assignCustomerRateCard(input: z.infer<typeof customerRateC
     if (!customer || !card) throw new NotFoundError("Active customer or rate card");
     const homeBranch = await Branch.findById(customer.homeBranch).select("region").session(session).lean();
     if (!homeBranch) throw new NotFoundError("Customer home branch");
-    assertBranchAccess(actor, homeBranch);
+    assertAssignedBranchAccess(actor, homeBranch);
     await assertRateCardAccess(actor, card);
     const link = await CustomerRateCard.findOneAndUpdate({ customer: customer._id, rateCard: card._id }, { $set: { priority: input.priority, active: true, validFrom: input.validFrom, validUntil: input.validUntil } }, { new: true, upsert: true, session });
     await auditLog(actor, { action: "customer_rate_card.assigned", entityType: "CustomerRateCard", entityId: String(link._id), newValue: { customer: customer.customerCode, rateCard: card.code, priority: input.priority }, reason: input.reason }, session);

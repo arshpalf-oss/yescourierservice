@@ -8,6 +8,6 @@ export const metadata: Metadata = { title: "Rider Portal" };
 
 export default async function RiderLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireRiderPageActor(crypto.randomUUID());
-  const branchDocs = await listAccessibleBranches(actor);
+  const branchDocs = await listAccessibleBranches(actor, undefined, false, true);
   return <RiderShell name={actor.name} email={actor.email} branches={branchDocs.map((branch) => branch.code)}>{children}</RiderShell>;
 }

@@ -111,6 +111,8 @@ export interface ActorContext {
   branchIds: string[];
   regionIds: string[];
   permissions: string[];
+  /** Validated active location preference; never expands the assigned scope. */
+  activeBranchId?: string;
   requestId: string;
 }
 

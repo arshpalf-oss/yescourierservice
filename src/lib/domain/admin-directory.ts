@@ -9,7 +9,7 @@ import type { adminListSchema } from "@/lib/validation/schemas";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { NotFoundError } from "@/lib/domain/errors";
-import { anyBranchScope, listAccessibleBranches, scopeBranchIds } from "@/lib/domain/queries";
+import { anyBranchScope, authorizedScopeBranchIds, emptyScopeFilter, listAccessibleBranches, scopeBranchIds } from "@/lib/domain/queries";
 import { serialize } from "@/lib/serialize";
 
 export type AdminListInput = z.infer<typeof adminListSchema>;
@@ -176,9 +176,9 @@ export async function listUsers(actor: ActorContext, input: AdminListInput) {
   const conditions: Filter[] = [];
   if (actor.role !== "super_admin") conditions.push({ role: { $nin: ["super_admin", "national_operations"] } });
   if (!["super_admin", "national_operations"].includes(actor.role)) {
-    const ids = await scopeBranchIds(actor);
+    const ids = await authorizedScopeBranchIds(actor);
     const regionIds = actor.role === "regional_manager" ? actor.regionIds : [];
-    if (!ids?.length && !regionIds.length) conditions.push({ _id: null });
+    if (!ids?.length && !regionIds.length) conditions.push(emptyScopeFilter());
     else conditions.push({ $and: [
       { $or: [{ branchIds: { $elemMatch: { $in: ids ?? [] } } }, ...(regionIds.length ? [{ regionIds: { $elemMatch: { $in: regionIds } } }] : [])] },
       { branchIds: { $not: { $elemMatch: { $nin: ids ?? [] } } } },
@@ -199,16 +199,16 @@ export async function listUsers(actor: ActorContext, input: AdminListInput) {
 
 export async function accessOptions(actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.userManage);
-  const branches = await listAccessibleBranches(actor);
+  const branches = await listAccessibleBranches(actor, undefined, false, true);
   const global = ["super_admin", "national_operations"].includes(actor.role);
-  const regionScope = global ? {} : actor.role === "regional_manager" ? { _id: { $in: actor.regionIds } } : { _id: null };
+  const regionScope = global ? {} : actor.role === "regional_manager" ? { _id: { $in: actor.regionIds } } : emptyScopeFilter();
   const regions = await Region.find({ ...regionScope, active: true, archivedAt: { $exists: false } }).select("name code").sort({ code: 1 }).limit(500).lean();
   return serialize({ branches: branches.map((branch) => ({ _id: String(branch._id), name: branch.name, code: branch.code })), regions: regions.map((region) => ({ _id: String(region._id), name: region.name, code: region.code })) });
 }
 
 function rateCardScope(ids: string[] | null): Filter {
   if (!ids) return {};
-  if (!ids.length) return { _id: null };
+  if (!ids.length) return emptyScopeFilter();
   return { $and: [
     { $or: [{ originBranch: { $in: ids } }, { destinationBranch: { $in: ids } }, { originBranch: { $exists: false }, destinationBranch: { $exists: false } }] },
     { $nor: [{ originBranch: { $exists: true, $nin: ids } }, { destinationBranch: { $exists: true, $nin: ids } }] },

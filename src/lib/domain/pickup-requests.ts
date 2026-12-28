@@ -1,6 +1,6 @@
 import type { ClientSession } from "mongoose";
 import { Branch } from "@/models/core";
-import { AdminAuditLog, NotificationEvent, PickupRequest, type IPickupRequest } from "@/models/admin";
+import { AdminAuditLog, PickupRequest, type IPickupRequest } from "@/models/admin";
 import type { pickupRequestSchema, pickupRequestUpdateSchema } from "@/lib/validation/schemas";
 import type { z } from "zod";
 import type { ActorContext } from "@/types/domain";
@@ -9,7 +9,7 @@ import { nextFormattedNumber } from "@/lib/domain/numbers";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/domain/errors";
-import { auditLog } from "@/lib/security/audit";
+import { auditLog, notify } from "@/lib/security/audit";
 
 export async function createPublicPickupRequest(input: z.infer<typeof pickupRequestSchema>, requestId: string, ip?: string, userAgent?: string) {
   return withTransaction(async (session) => {
@@ -22,10 +22,11 @@ export async function createPublicPickupRequest(input: z.infer<typeof pickupRequ
       reference, status: "new", assignedBranch: branch?._id,
     }], { session });
     if (!record) throw new Error("Pickup request creation returned no record");
-    await NotificationEvent.create([{
-      branch: branch?._id, type: "public.pickup_request", title: `${input.type === "pickup" ? "Pickup" : "Business enquiry"} ${reference}`,
-      body: `${input.name} submitted a request for ${input.city} ${input.pinCode}.`, entityType: "PickupRequest", entityId: record._id,
-    }], { session });
+    await notify({
+      branchId: branch ? String(branch._id) : undefined, type: "public.pickup_request", title: `${input.type === "pickup" ? "Pickup" : "Business enquiry"} ${reference}`,
+      body: `A new ${input.type === "pickup" ? "pickup" : "business enquiry"} request ${reference} is ready for authorized triage.`,
+      entityType: "PickupRequest", entityId: String(record._id), entityUrl: "/admin/pickup-requests", dedupeKey: `pickup:${String(record._id)}`,
+    }, session);
     await AdminAuditLog.create([{
       actor: { name: "Public website", role: "public" }, branch: branch?._id, action: "public.pickup_request_created", entityType: "PickupRequest", entityId: String(record._id),
       newValue: { reference, type: input.type, city: input.city, state: input.state, pinCode: input.pinCode }, correlationId: requestId, ip, userAgent: userAgent?.slice(0, 500),
@@ -38,18 +39,22 @@ export async function createPublicPickupRequest(input: z.infer<typeof pickupRequ
 }
 
 async function assertPickupAccess(actor: ActorContext, record: IPickupRequest, session: ClientSession) {
-  if (["super_admin", "national_operations"].includes(actor.role)) return;
+  const global = ["super_admin", "national_operations"].includes(actor.role);
   if (record.assignedBranch) {
     const branch = await Branch.findById(record.assignedBranch).session(session).lean();
     if (!branch) throw new NotFoundError("Assigned pickup branch");
     assertBranchAccess(actor, branch);
     return;
   }
-  if (actor.role === "regional_manager" && actor.regionIds.length) {
-    const branches = await Branch.find({ region: { $in: actor.regionIds } }).select("state").session(session).lean();
+  if (global && !actor.activeBranchId) return;
+  const regionalFilter: Record<string, unknown> = global
+    ? { _id: actor.activeBranchId, active: true, archivedAt: { $exists: false } }
+    : { region: { $in: actor.regionIds }, active: true, archivedAt: { $exists: false }, ...(actor.activeBranchId ? { _id: actor.activeBranchId } : {}) };
+  if (global || (actor.role === "regional_manager" && actor.regionIds.length)) {
+    const branches = await Branch.find(regionalFilter).select("state").session(session).lean();
     if (branches.some((branch) => branch.state.toLowerCase() === record.state.toLowerCase())) return;
   }
-  throw new ForbiddenError("This unassigned pickup request is outside your triage scope");
+  throw new ForbiddenError("This unassigned pickup request is outside your triage scope or active location filter");
 }
 
 const allowedTransitions: Record<string, string[]> = {

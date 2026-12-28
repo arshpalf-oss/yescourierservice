@@ -3,6 +3,7 @@ import "./globals.css";
 import { ToastProvider } from "@/components/shared/toast";
 import { AppearanceProvider } from "@/components/shared/appearance-provider";
 import { AppearanceSettings } from "@/components/shared/appearance-settings";
+import { PwaRegistrar } from "@/components/shared/pwa-status";
 
 export const metadata: Metadata = {
   title: { default: "Yes Courier Service | Every handover accounted for", template: "%s | Yes Courier Service" },
@@ -17,6 +18,6 @@ const appearanceBootstrap = `(function(){try{var p=JSON.parse(localStorage.getIt
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en" data-accent="red" data-density="comfortable" data-motion="full" suppressHydrationWarning>
     <head><script id="ycs-appearance-bootstrap" dangerouslySetInnerHTML={{ __html: appearanceBootstrap }} /></head>
-    <body><AppearanceProvider><ToastProvider>{children}<AppearanceSettings /></ToastProvider></AppearanceProvider></body>
+    <body><AppearanceProvider><ToastProvider>{children}<AppearanceSettings /><PwaRegistrar /></ToastProvider></AppearanceProvider></body>
   </html>;
 }

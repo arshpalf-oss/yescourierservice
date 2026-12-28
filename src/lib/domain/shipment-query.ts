@@ -1,7 +1,7 @@
 import { Branch, type IBranch } from "@/models/core";
 import { Shipment, ShipmentEvent } from "@/models/operations";
 import type { ActorContext } from "@/types/domain";
-import { assertBranchAccess } from "@/lib/auth/scope";
+import { assertActiveAssignedBranchAccess, assertBranchAccess } from "@/lib/auth/scope";
 import { NotFoundError, ForbiddenError } from "@/lib/domain/errors";
 
 export async function getShipmentForActor(awbOrId: string, actor: ActorContext, events = false) {
@@ -15,14 +15,15 @@ export async function getShipmentForActor(awbOrId: string, actor: ActorContext, 
   if (!authorizedBranch) throw new NotFoundError("Branch");
   if (actor.role === "delivery_rider") {
     const { DeliveryRun, DeliveryRunItem } = await import("@/models/delivery");
-    if (shipment.activeDeliveryRun) {
-      const run = await DeliveryRun.findById(shipment.activeDeliveryRun).lean();
-      if (!run || String(run.rider) !== actor.userId) throw new ForbiddenError("This shipment is not assigned to you");
-    } else {
+    let run = shipment.activeDeliveryRun ? await DeliveryRun.findById(shipment.activeDeliveryRun).lean() : null;
+    if (!shipment.activeDeliveryRun) {
       const item = await DeliveryRunItem.findOne({ shipment: shipment._id }).sort({ updatedAt: -1 }).lean();
-      const run = item ? await DeliveryRun.findById(item.run).lean() : null;
-      if (!run || String(run.rider) !== actor.userId) throw new ForbiddenError("Rider access is limited to shipments assigned to you");
+      run = item ? await DeliveryRun.findById(item.run).lean() : null;
     }
+    if (!run || String(run.rider) !== actor.userId) throw new ForbiddenError("Rider access is limited to shipments assigned to you");
+    const branch = await Branch.findOne({ _id: run.branch, active: true, archivedAt: { $exists: false } }).lean();
+    if (!branch) throw new ForbiddenError("The assigned delivery branch is not active");
+    assertActiveAssignedBranchAccess(actor, branch);
   } else {
     const candidates = [origin, current, destination].filter((branch): branch is NonNullable<typeof branch> => Boolean(branch));
     if (!candidates.some((branch) => {

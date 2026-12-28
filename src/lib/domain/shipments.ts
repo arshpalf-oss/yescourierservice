@@ -14,16 +14,7 @@ import { transitionShipment } from "@/lib/domain/transition";
 import { appendShipmentEvent } from "@/lib/domain/events";
 import { auditLog } from "@/lib/security/audit";
 import { reduceAccountBalance } from "@/lib/domain/ledger";
-
-async function accessibleBranchIds(actor: ActorContext): Promise<string[] | null> {
-  if (["super_admin", "national_operations"].includes(actor.role)) return null;
-  const ids = new Set(actor.branchIds);
-  if (actor.role === "regional_manager" && actor.regionIds.length) {
-    const branches = await Branch.find({ region: { $in: actor.regionIds }, active: true }).select("_id").lean();
-    branches.forEach((branch) => ids.add(String(branch._id)));
-  }
-  return [...ids];
-}
+import { scopeBranchIds } from "@/lib/domain/queries";
 
 export interface ShipmentListItem {
   _id: string; awbNumber: string; bookingDate: Date | string; updatedAt: Date | string; currentStatus: ShipmentStatus; serviceType: string;
@@ -64,7 +55,7 @@ export async function listShipments(actor: ActorContext, input: z.infer<typeof s
     const shipmentIds = await DeliveryRunItem.find({ run: { $in: runIds } }).distinct("shipment");
     filter._id = { $in: shipmentIds };
   } else {
-    const branchIds = await accessibleBranchIds(actor);
+    const branchIds = await scopeBranchIds(actor);
     if (branchIds && !branchIds.length) return { shipments: [], total: 0, page: input.page, pages: 0 };
     if (branchIds) filter.$or = [{ originBranch: { $in: branchIds } }, { currentBranch: { $in: branchIds } }, { destinationBranch: { $in: branchIds } }];
   }

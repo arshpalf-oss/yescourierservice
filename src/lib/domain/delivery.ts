@@ -7,7 +7,7 @@ import type { ActorContext, ShipmentStatus } from "@/types/domain";
 import type { deliveryRunCreateSchema, riderDeliverSchema, riderFailSchema, riderReturnSchema } from "@/lib/validation/schemas";
 import type { z } from "zod";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
-import { assertBranchAccess } from "@/lib/auth/scope";
+import { assertActiveAssignedBranchAccess, assertBranchAccess } from "@/lib/auth/scope";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/domain/errors";
 import { withTransaction } from "@/lib/db/transaction";
 import { auditLog } from "@/lib/security/audit";
@@ -21,6 +21,7 @@ import { scanPresentation } from "@/lib/domain/scan-presenter";
 import { providers } from "@/lib/integrations/providers";
 import { getShipmentForActor } from "@/lib/domain/shipment-query";
 import { reduceAccountBalance } from "@/lib/domain/ledger";
+import { assertProofAttachment } from "@/lib/domain/documents";
 import { isCentAmount } from "@/lib/money";
 
 async function runForUpdate(id: string, session: ClientSession) {
@@ -30,7 +31,7 @@ async function runForUpdate(id: string, session: ClientSession) {
 }
 
 async function branchForRun(run: IDeliveryRun & { _id: unknown }, session: ClientSession) {
-  const branch = await Branch.findOne({ _id: run.branch, active: true }).session(session).lean();
+  const branch = await Branch.findOne({ _id: run.branch, active: true, archivedAt: { $exists: false } }).session(session).lean();
   if (!branch) throw new NotFoundError("Active delivery branch");
   return branch;
 }
@@ -95,22 +96,26 @@ export async function assignShipmentsToRunInternal(runId: string, shipmentIds: s
   return results;
 }
 
+async function replayDeliveryRunCreation(input: z.infer<typeof deliveryRunCreateSchema>, actor: ActorContext, requestHash: string) {
+  if (!input.idempotencyKey) return null;
+  const existing = await DeliveryRun.findOne({ idempotencyKey: input.idempotencyKey }).lean();
+  if (!existing) return null;
+  if (String(existing.createdBy) !== actor.userId || existing.idempotencyRequestHash !== requestHash) throw new ConflictError("Delivery-run idempotency key replay does not match the original request");
+  const existingBranch = await Branch.findById(existing.branch).lean();
+  if (!existingBranch) throw new NotFoundError("Delivery run branch");
+  assertBranchAccess(actor, existingBranch);
+  const items = await DeliveryRunItem.find({ run: existing._id }).sort({ createdAt: 1 }).lean();
+  return { data: { run: existing, items }, duplicate: true };
+}
+
 export async function createDeliveryRun(input: z.infer<typeof deliveryRunCreateSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.deliveryManage);
   const requestHash = payloadHash(input);
-  if (input.idempotencyKey) {
-    const existing = await DeliveryRun.findOne({ idempotencyKey: input.idempotencyKey }).lean();
-    if (existing) {
-      if (String(existing.createdBy) !== actor.userId || existing.idempotencyRequestHash !== requestHash) throw new ConflictError("Delivery-run idempotency key replay does not match the original request");
-      const existingBranch = await Branch.findById(existing.branch).lean();
-      if (!existingBranch) throw new NotFoundError("Delivery run branch");
-      assertBranchAccess(actor, existingBranch);
-      const items = await DeliveryRunItem.find({ run: existing._id }).sort({ createdAt: 1 }).lean();
-      return { run: existing, items };
-    }
-  }
+  const existing = await replayDeliveryRunCreation(input, actor, requestHash);
+  if (existing) return existing;
   const settings = await getSettings();
-  return withTransaction(async (session) => {
+  try {
+    return await withTransaction(async (session) => {
     const [branch, rider] = await Promise.all([
       Branch.findOne({ _id: input.branchId, active: true }).session(session), User.findOne({ _id: input.riderId, active: true, role: "delivery_rider", branchIds: input.branchId }).session(session),
     ]);
@@ -124,9 +129,16 @@ export async function createDeliveryRun(input: z.infer<typeof deliveryRunCreateS
     const [run] = await DeliveryRun.create([{ runNumber, idempotencyKey: input.idempotencyKey, idempotencyRequestHash: input.idempotencyKey ? requestHash : undefined, branch: branch._id, date: new Date(`${input.date}T00:00:00+05:30`), rider: rider._id, vehicle: input.vehicleId, status: "draft", createdBy: actor.userId }], { session });
     if (!run) throw new ConflictError("Delivery run could not be created");
     const items = await assignShipmentsToRunInternal(String(run._id), input.shipmentIds, actor, session, input.idempotencyKey ?? `create:${runNumber}`, input.ruleOverrideReason);
-    await auditLog(actor, { action: "delivery_run.created", entityType: "DeliveryRun", entityId: String(run._id), newValue: { runNumber, rider: rider.name, date: input.date, itemCount: items.length }, branchId: String(branch._id) }, session);
-    return { run, items };
-  });
+      await auditLog(actor, { action: "delivery_run.created", entityType: "DeliveryRun", entityId: String(run._id), newValue: { runNumber, rider: rider.name, date: input.date, itemCount: items.length }, branchId: String(branch._id) }, session);
+      return { data: { run, items }, duplicate: false };
+    });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error && "code" in error && error.code === 11000) {
+      const replay = await replayDeliveryRunCreation(input, actor, requestHash);
+      if (replay) return replay;
+    }
+    throw error;
+  }
 }
 
 export async function assignShipmentsToDeliveryRun(runId: string, input: { shipmentIds: string[]; idempotencyKey: string; ruleOverrideReason?: string }, actor: ActorContext, device: DeviceContext = {}) {
@@ -186,7 +198,9 @@ async function riderRunAndItem(shipmentId: string, actor: ActorContext, session:
   const item = await DeliveryRunItem.findOne({ run: run._id, shipment: shipment._id }).session(session);
   if (!item) throw new ForbiddenError("Shipment is not assigned to your rider account");
   const branch = await branchForRun(run, session);
-  assertBranchAccess(actor, branch);
+  // Explicit rider/run/item assignment authorizes rider work; the admin location
+  // preference must not hide or redirect an assigned delivery run.
+  assertActiveAssignedBranchAccess(actor, branch);
   if (String(shipment.currentBranch) !== String(branch._id)) throw new ConflictError("Shipment branch and delivery run do not match");
   return { shipment, run, item, branch };
 }
@@ -283,6 +297,8 @@ export async function riderDeliver(shipmentId: string, input: z.infer<typeof rid
   return idempotentScan({ actor, idempotencyKey: input.idempotencyKey, entityType: "shipment", entityId: shipmentId, action: "deliver", branchId, payload: input, ...device }, async (session) => {
     const { shipment, run, item, branch } = await riderRunAndItem(shipmentId, actor, session);
     if (shipment.currentStatus !== "out_for_delivery" || item.status !== "out_for_delivery") throw new ConflictError("Only an out-for-delivery parcel can be marked delivered");
+    await assertProofAttachment(input.signatureStorageKey, shipmentId, "signature", actor, session);
+    await assertProofAttachment(input.photoStorageKey, shipmentId, "photo", actor, session);
     const [proofRecord] = await DeliveryProof.create([{ shipment: shipment._id, run: run._id, rider: actor.userId, recipientName: input.recipientName, deliveredAt: new Date(), note: input.note,
       signatureStorageKey: input.signatureStorageKey, photoStorageKey: input.photoStorageKey, otpVerified: false, storageProvider: providers.storage.enabled ? "configured" : "disabled" }], { session });
     if (!proofRecord) throw new ConflictError("Delivery proof could not be created");
@@ -336,6 +352,7 @@ export async function returnDeliveryItemInternal(runId: string, shipmentId: stri
   if (actor.role === "delivery_rider") {
     assertPermission(actor, PERMISSIONS.riderDelivery);
     if (String(run.rider) !== actor.userId) throw new ForbiddenError("Run is assigned to another rider");
+    assertActiveAssignedBranchAccess(actor, branch);
   } else {
     assertPermission(actor, PERMISSIONS.deliveryHandover);
     assertBranchAccess(actor, branch);

@@ -8,8 +8,8 @@ import { assertPermission, DEFAULT_ROLE_PERMISSIONS, PERMISSIONS } from "@/lib/p
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/domain/errors";
 import { withTransaction } from "@/lib/db/transaction";
 import { auditLog } from "@/lib/security/audit";
-import { assertBranchAccess } from "@/lib/auth/scope";
-import { scopeBranchIds } from "@/lib/domain/queries";
+import { assertAssignedBranchAccess } from "@/lib/auth/scope";
+import { authorizedScopeBranchIds } from "@/lib/domain/queries";
 
 const VALID_PERMISSIONS = new Set([...Object.values(PERMISSIONS), "*"]);
 
@@ -22,7 +22,7 @@ async function validateAssignments(input: { role: string; branchIds: string[]; r
   const globalRole = ["super_admin", "national_operations"].includes(input.role);
   if (globalRole && actor.role !== "super_admin") throw new ForbiddenError("Only a Super Admin can assign a global role");
   if (!["super_admin", "national_operations"].includes(actor.role)) {
-    branches.forEach((branch) => assertBranchAccess(actor, branch));
+    branches.forEach((branch) => assertAssignedBranchAccess(actor, branch));
     const allowedRegions = actor.role === "regional_manager" ? actor.regionIds : [];
     if (input.regionIds.some((id) => !allowedRegions.includes(id))) throw new ForbiddenError("A region is outside your assigned scope");
   }
@@ -36,7 +36,7 @@ async function assertExistingUserAccess(actor: ActorContext, user: { role: strin
   const globalTarget = ["super_admin", "national_operations"].includes(user.role);
   if (globalTarget && actor.role !== "super_admin") throw new ForbiddenError("Only a Super Admin can manage a global role");
   if (["super_admin", "national_operations"].includes(actor.role)) return;
-  const ids = await scopeBranchIds(actor);
+  const ids = await authorizedScopeBranchIds(actor);
   const branchIds = user.branchIds.map(String); const regionIds = user.regionIds.map(String);
   const allowedRegions = actor.role === "regional_manager" ? actor.regionIds : [];
   if ((!branchIds.length && !regionIds.length) || branchIds.some((id) => !ids?.includes(id)) || regionIds.some((id) => !allowedRegions.includes(id))) {

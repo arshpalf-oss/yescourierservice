@@ -36,21 +36,25 @@ async function addStatusHistory(manifestId: string, status: string, actor: Actor
   await Manifest.updateOne({ _id: manifestId }, { $push: { statusHistory: { status, at: new Date(), actorId: actor.userId, actorName: actor.name, reason } } }, { session });
 }
 
+async function replayManifestCreation(input: z.infer<typeof manifestCreateSchema>, actor: ActorContext, requestHash: string) {
+  if (!input.idempotencyKey) return null;
+  const existing = await Manifest.findOne({ idempotencyKey: input.idempotencyKey }).lean();
+  if (!existing) return null;
+  if (String(existing.createdBy) !== actor.userId || existing.idempotencyRequestHash !== requestHash) throw new ConflictError("Manifest idempotency key replay does not match the original request");
+  const origin = await Branch.findById(existing.origin).lean();
+  if (!origin) throw new NotFoundError("Manifest origin");
+  assertBranchAccess(actor, origin);
+  return { data: existing, duplicate: true };
+}
+
 export async function createManifest(input: z.infer<typeof manifestCreateSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.manifestManage);
   const requestHash = payloadHash(input);
-  if (input.idempotencyKey) {
-    const existing = await Manifest.findOne({ idempotencyKey: input.idempotencyKey }).lean();
-    if (existing) {
-      if (String(existing.createdBy) !== actor.userId || existing.idempotencyRequestHash !== requestHash) throw new ConflictError("Manifest idempotency key replay does not match the original request");
-      const origin = await Branch.findById(existing.origin).lean();
-      if (!origin) throw new NotFoundError("Manifest origin");
-      assertBranchAccess(actor, origin);
-      return existing;
-    }
-  }
+  const existing = await replayManifestCreation(input, actor, requestHash);
+  if (existing) return existing;
   const settings = await getSettings();
-  return withTransaction(async (session) => {
+  try {
+    return await withTransaction(async (session) => {
     const [origin, destination, route] = await Promise.all([
       Branch.findOne({ _id: input.originBranchId, active: true }).session(session),
       Branch.findOne({ _id: input.destinationBranchId, active: true }).session(session),
@@ -73,9 +77,16 @@ export async function createManifest(input: z.infer<typeof manifestCreateSchema>
     }], { session });
     if (!manifest) throw new ConflictError("Manifest could not be created");
     await auditLog(actor, { action: "manifest.created", entityType: "Manifest", entityId: String(manifest._id), newValue: { manifestNumber, origin: origin.code, destination: destination.code, route: route.code }, branchId: String(origin._id) }, session);
-    await notify({ branchId: String(destination._id), type: "manifest.created", title: `Draft manifest ${manifestNumber}`, body: `A draft manifest from ${origin.name} is being prepared for ${destination.name}.`, entityType: "Manifest", entityId: String(manifest._id) }, session);
-    return manifest;
-  });
+      await notify({ branchId: String(destination._id), type: "manifest.created", title: `Draft manifest ${manifestNumber}`, body: `A draft manifest from ${origin.name} is being prepared for ${destination.name}.`, entityType: "Manifest", entityId: String(manifest._id) }, session);
+      return { data: manifest, duplicate: false };
+    });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error && "code" in error && error.code === 11000) {
+      const replay = await replayManifestCreation(input, actor, requestHash);
+      if (replay) return replay;
+    }
+    throw error;
+  }
 }
 
 export async function addBagToManifest(manifestId: string, bagId: string, idempotencyKey: string, actor: ActorContext, device: DeviceContext = {}) {
@@ -272,7 +283,7 @@ export async function dispatchManifest(manifestId: string, input: { overrideReas
   });
 }
 
-export async function receiveManifest(manifestId: string, input: z.infer<typeof manifestReceiveSchema>, actor: ActorContext, device: DeviceContext = {}) {
+export async function receiveManifest(manifestId: string, input: z.infer<typeof manifestReceiveSchema>, actor: ActorContext, device: DeviceContext = {}, externalSession?: ClientSession) {
   assertPermission(actor, PERMISSIONS.manifestReceive);
   const initial = await Manifest.findById(manifestId).lean();
   if (!initial) throw new NotFoundError("Manifest");
@@ -360,7 +371,7 @@ export async function receiveManifest(manifestId: string, input: z.infer<typeof 
     await addStatusHistory(manifestId, "received", actor, session, input.notes);
     await auditLog(actor, { action: "manifest.received", entityType: "Manifest", entityId: manifestId, oldValue: { status: "dispatched", expected: expectedAwbs.size }, newValue: { status: "received", received: receivedCount, missing, extra, damaged: [...damaged] }, reason: input.notes, branchId: String(destination._id) }, session);
     return { manifestNumber: manifest.manifestNumber, status: "received", expected: expectedAwbs.size, received: receivedCount, missing, extra, damaged: [...damaged], discrepancyCount: discrepancies.length, nextValidActions: ["reconcile"] };
-  });
+  }, externalSession ? { session: externalSession } : {});
 }
 
 export async function reconcileManifest(manifestId: string, input: { overrideReason?: string; idempotencyKey: string }, actor: ActorContext, device: DeviceContext = {}) {

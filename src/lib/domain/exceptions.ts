@@ -8,6 +8,7 @@ import { auditLog } from "@/lib/security/audit";
 import { withTransaction } from "@/lib/db/transaction";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
+import { canAccessOperationalRegion } from "@/lib/domain/queries";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/domain/errors";
 
 export interface ExceptionInput {
@@ -43,9 +44,7 @@ async function assertExceptionMutationAccess(actor: ActorContext, record: IExcep
   }
   const region = await Region.findOne({ _id: record.region, active: true, archivedAt: { $exists: false } }).session(session).lean();
   if (!region) throw new NotFoundError("Exception region");
-  const allowed = ["super_admin", "national_operations"].includes(actor.role) ||
-    (actor.role === "regional_manager" && actor.regionIds.includes(String(region._id)));
-  if (!allowed) throw new ForbiddenError("This regional exception is outside your assigned regions");
+  if (!await canAccessOperationalRegion(actor, String(region._id))) throw new ForbiddenError("This regional exception is outside your assigned regions or active location filter");
 }
 
 async function assertExceptionOwner(ownerId: string, record: IExceptionCase, session: ClientSession) {

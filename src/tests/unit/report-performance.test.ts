@@ -2,10 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
 
 const mocks = vi.hoisted(() => ({
-  scopeBranchIds: vi.fn(), shipmentAggregate: vi.fn(), shipmentFind: vi.fn(), shipmentCount: vi.fn(), branchFind: vi.fn(),
+  scopeBranchIds: vi.fn(), canAccessOperationalRegion: vi.fn(), shipmentAggregate: vi.fn(), shipmentFind: vi.fn(), shipmentCount: vi.fn(), branchFind: vi.fn(),
+  auditFind: vi.fn(), auditCount: vi.fn(),
 }));
 
-vi.mock("@/lib/domain/queries", () => ({ scopeBranchIds: mocks.scopeBranchIds }));
+vi.mock("@/lib/domain/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/domain/queries")>()),
+  scopeBranchIds: mocks.scopeBranchIds,
+  canAccessOperationalRegion: mocks.canAccessOperationalRegion,
+}));
 vi.mock("@/models/core", () => ({
   Branch: { find: mocks.branchFind }, CreditAccount: {}, Customer: {}, User: {},
 }));
@@ -13,7 +18,7 @@ vi.mock("@/models/operations", () => ({
   Manifest: {}, ManifestItem: {}, Shipment: { aggregate: mocks.shipmentAggregate, find: mocks.shipmentFind, countDocuments: mocks.shipmentCount },
 }));
 vi.mock("@/models/delivery", () => ({ DeliveryRun: {}, DeliveryRunItem: {}, FailedDeliveryAttempt: {}, ReturnToOriginRecord: {} }));
-vi.mock("@/models/admin", () => ({ AdminAuditLog: {}, ExceptionCase: {} }));
+vi.mock("@/models/admin", () => ({ AdminAuditLog: { find: mocks.auditFind, countDocuments: mocks.auditCount }, ExceptionCase: {} }));
 vi.mock("@/models/finance", () => ({ CashCollection: {}, Invoice: {} }));
 
 import { runReport } from "@/lib/domain/reports";
@@ -40,6 +45,9 @@ describe("report query bounds and scope reuse", () => {
     mocks.shipmentFind.mockImplementation(() => query([]));
     mocks.shipmentCount.mockResolvedValue(0);
     mocks.shipmentAggregate.mockResolvedValue([{ rows: [], total: [{ count: 0 }] }]);
+    mocks.auditFind.mockImplementation(() => query([]));
+    mocks.auditCount.mockResolvedValue(0);
+    mocks.canAccessOperationalRegion.mockResolvedValue(false);
   });
 
   it("resolves branch scope once and paginates delivery groups inside MongoDB", async () => {
@@ -99,5 +107,29 @@ describe("report query bounds and scope reuse", () => {
     expect(reportQuerySchema.safeParse({ report: "ageing", limit: 501 }).success).toBe(false);
     expect(reportQuerySchema.safeParse({ report: "ageing", page: 0 }).success).toBe(false);
     expect(reportQuerySchema.parse({ report: "ageing" })).toMatchObject({ page: 1, limit: 100, format: "json" });
+  });
+
+  it("does not let regional audit clauses bypass active-branch narrowing", async () => {
+    const branchId = "64b000000000000000000002";
+    const allowedRegion = "64b000000000000000000005";
+    const otherRegion = "64b000000000000000000006";
+    mocks.scopeBranchIds.mockResolvedValue([branchId]);
+    mocks.canAccessOperationalRegion.mockImplementation(async (_actor, regionId) => regionId === allowedRegion);
+    const user = { ...actor(["reports.view", "audit.view"]), role: "regional_manager" as const, activeBranchId: branchId, regionIds: [allowedRegion, otherRegion] };
+    await runReport(reportQuerySchema.parse({ report: "audit" }), user);
+
+    const filter = mocks.auditFind.mock.calls[0]?.[0] as Record<string, any>;
+    expect(filter.$or).toEqual([
+      { branch: { $in: [branchId] } },
+      { branch: { $in: [null] }, region: allowedRegion },
+    ]);
+    expect(JSON.stringify(filter)).not.toContain(otherRegion);
+  });
+
+  it("keeps an always-false scope when shipment filters are combined", async () => {
+    mocks.scopeBranchIds.mockResolvedValue([]);
+    await runReport(reportQuerySchema.parse({ report: "shipment-volume", customerId: undefined }), actor(["reports.view"]));
+    const filter = mocks.shipmentFind.mock.calls[0]?.[0] as Record<string, any>;
+    expect(filter.$and).toContainEqual({ $expr: { $eq: [1, 0] } });
   });
 });

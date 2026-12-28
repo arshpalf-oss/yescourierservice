@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   operations: {
     volumetricDivisor: 5000, defaultActualWeight: 0.5, allowLooseDispatch: false, customBagTypes: [] as string[],
     awbPrefix: "YCS", bagPrefix: "YCS-BAG", manifestPrefix: "YCS-MAN", runPrefix: "YCS-RUN", returnPrefix: "YCS-RTO",
+    loadPrefix: "YCS-LOAD", householdPrefix: "YCS-HG", consentPrefix: "YCS-CONSENT", ewayPrefix: "YCS-EWB", ledgerPrefix: "YCS-LED", cashBookPrefix: "YCS-CASH", scanPrefix: "YCS-SCAN",
   },
   delivery: {
     maxDeliveryAttempts: 3, reattemptIntervalHours: 24, maxBranchHoldHours: 72,
@@ -58,6 +59,8 @@ export const DEFAULT_SETTINGS = {
     failedReasons: ["Customer unavailable", "Incorrect/incomplete address", "Customer refused", "Delivery area unavailable", "Recipient requested reschedule", "Security/access restriction", "COD/payment issue", "Parcel damaged", "Other"],
   },
   invoicing: { enabled: false, prefix: "YCS-INV", financialYearBased: true, dueDays: 15, taxLabel: "GST", defaultTaxRate: 0, invoiceNotes: "Payment is due by the date shown on this invoice." },
+  householdGoods: { enabled: true, baseCharge: 0, packingCharge: 0, storageChargePerDay: 0, maxDeclaredValue: 100000000, allowedCategories: [] as string[] },
+  ewayBill: { enabled: true, expiryAlertDays: 7 },
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;

@@ -60,7 +60,7 @@ describe("delivery-run creation replay", () => {
 
   it("returns the original creation envelope and items without starting another transaction", async () => {
     const result = await createDeliveryRun(input, actor);
-    expect(result).toEqual({ run: existing, items });
+    expect(result).toEqual({ data: { run: existing, items }, duplicate: true });
     expect(mocks.itemFind).toHaveBeenCalledWith({ run: ids.run });
     expect(mocks.getSettings).not.toHaveBeenCalled();
     expect(mocks.withTransaction).not.toHaveBeenCalled();
@@ -72,5 +72,18 @@ describe("delivery-run creation replay", () => {
     expect(mocks.branchFindById).not.toHaveBeenCalled();
     expect(mocks.itemFind).not.toHaveBeenCalled();
     expect(mocks.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it("rereads the winner after a concurrent same-key duplicate-key abort", async () => {
+    mocks.runFindOne.mockReset();
+    mocks.runFindOne.mockReturnValueOnce(query(null)).mockReturnValueOnce(query(existing));
+    mocks.getSettings.mockResolvedValue({ operations: { runPrefix: "YCS-RUN" } });
+    mocks.withTransaction.mockRejectedValue(Object.assign(new Error("duplicate key"), { code: 11000 }));
+
+    const result = await createDeliveryRun(input, actor);
+    expect(result).toEqual({ data: { run: existing, items }, duplicate: true });
+    expect(mocks.withTransaction).toHaveBeenCalledOnce();
+    expect(mocks.runFindOne).toHaveBeenCalledTimes(2);
+    expect(mocks.itemFind).toHaveBeenCalledWith({ run: ids.run });
   });
 });

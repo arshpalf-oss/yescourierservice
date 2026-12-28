@@ -10,7 +10,7 @@ import type { z } from "zod";
 import { assertPermission, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { ForbiddenError, NotFoundError } from "@/lib/domain/errors";
-import { scopeBranchIds } from "@/lib/domain/queries";
+import { canAccessOperationalRegion, emptyScopeFilter, scopeBranchIds } from "@/lib/domain/queries";
 
 export type ReportRow = Record<string, any>;
 export interface ReportResult { report: string; columns: string[]; rows: ReportRow[]; generatedAt: string; total?: number; page?: number; pages?: number; }
@@ -24,7 +24,7 @@ function dateRange(input: ReportInput, field = "bookingDate") {
 async function shipmentMatch(actor: ActorContext, input: ReportInput, ids: string[] | null) {
   const conditions: Record<string, unknown>[] = [];
   if (ids) {
-    if (!ids.length) conditions.push({ _id: null });
+    if (!ids.length) conditions.push(emptyScopeFilter());
     else {
       const branchIds = ids.map((id) => new Types.ObjectId(id));
       conditions.push({ $or: [{ originBranch: { $in: branchIds } }, { currentBranch: { $in: branchIds } }, { destinationBranch: { $in: branchIds } }] });
@@ -40,7 +40,8 @@ async function shipmentMatch(actor: ActorContext, input: ReportInput, ids: strin
     const customer = await Customer.findById(input.customerId).lean();
     if (!customer) throw new NotFoundError("Customer");
     const branch = await Branch.findById(customer.homeBranch).lean();
-    if (branch) assertBranchAccess(actor, branch);
+    if (!branch) throw new NotFoundError("Customer home branch");
+    assertBranchAccess(actor, branch);
     conditions.push({ "customerAccountSnapshot.customerId": input.customerId });
   }
   if (input.city) conditions.push({ "receiverSnapshot.city": new RegExp(`^${input.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
@@ -257,7 +258,18 @@ export async function runReport(input: ReportInput, actor: ActorContext): Promis
     }
     case "audit": {
       const filter: Record<string, unknown> = { ...dateRange(input, "createdAt") };
-      if (ids) filter.$or = [{ branch: { $in: ids } }, ...(actor.regionIds.length ? [{ region: { $in: actor.regionIds } }] : [])];
+      if (ids) {
+        const clauses: Record<string, unknown>[] = ids.length ? [{ branch: { $in: ids } }] : [];
+        for (const regionId of actor.regionIds) {
+          if (!await canAccessOperationalRegion(actor, regionId)) continue;
+          // Region-only audit events remain visible only when that region is in
+          // operational scope. Never use a broad region clause to bypass an
+          // active branch; branch-associated events already use the ID clause.
+          clauses.push({ branch: { $in: [null] }, region: regionId });
+        }
+        if (clauses.length) filter.$or = clauses;
+        else Object.assign(filter, emptyScopeFilter());
+      }
       const [logs, total] = await Promise.all([
         AdminAuditLog.find(filter).select("createdAt actor action entityType entityId branch reason oldValue newValue correlationId").sort({ createdAt: -1 }).skip(reportSkip(input)).limit(reportLimit(input)).lean(),
         AdminAuditLog.countDocuments(filter),
@@ -284,7 +296,7 @@ export async function dashboardData(actor: ActorContext) {
   if (actor.role === "delivery_rider") return riderDashboard(actor);
   const ids = await scopeBranchIds(actor);
   const aggregateBranchIds = ids?.map((id) => new Types.ObjectId(id));
-  const base: Record<string, unknown> = ids ? (ids.length ? { $or: [{ originBranch: { $in: aggregateBranchIds } }, { currentBranch: { $in: aggregateBranchIds } }, { destinationBranch: { $in: aggregateBranchIds } }] } : { _id: null }) : {};
+  const base: Record<string, unknown> = ids ? (ids.length ? { $or: [{ originBranch: { $in: aggregateBranchIds } }, { currentBranch: { $in: aggregateBranchIds } }, { destinationBranch: { $in: aggregateBranchIds } }] } : emptyScopeFilter()) : {};
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today.getTime() + 86400000);
   const active = { $nin: ["delivered", "returned_to_sender", "cancelled"] };
@@ -316,7 +328,8 @@ export async function dashboardData(actor: ActorContext) {
   const branches = await branchMap(performance.map((row) => row._id));
   const auditFilter: Record<string, unknown> = ids ? { branch: { $in: ids } } : {};
   const recentActivity = canViewAudit ? await AdminAuditLog.find(auditFilter).select("createdAt actor action entityType entityId branch").sort({ createdAt: -1 }).limit(12).lean() : [];
-  const branchQueues = ids && actor.role !== "regional_manager" ? {
+  const branchFocused = Boolean(actor.activeBranchId) || (ids !== null && !["regional_manager", "super_admin", "national_operations"].includes(actor.role));
+  const branchQueues = branchFocused && ids ? {
     awaitingInward: await Shipment.countDocuments({ currentBranch: { $in: ids }, currentStatus: "received_at_origin_branch" }),
     awaitingProcessing: await Shipment.countDocuments({ currentBranch: { $in: ids }, currentStatus: { $in: ["inward_received", "sorted", "bagged"] } }),
     incomingManifests: await Manifest.countDocuments({ destination: { $in: ids }, status: "dispatched" }),
@@ -324,7 +337,7 @@ export async function dashboardData(actor: ActorContext) {
     deliveryRuns: await DeliveryRun.countDocuments({ branch: { $in: ids }, status: { $in: ["assigned", "handed_over", "in_progress", "completed"] } }),
     cashTasks: await CashCollection.countDocuments({ branch: { $in: ids }, status: "expected" }),
   } : null;
-  return { scope: (ids && actor.role !== "regional_manager" ? "branch" : "national") as "branch" | "national", canViewFinancials, canViewAudit, metrics: { totalActive, todayBookings, inTransit, outForDelivery, deliveredToday, failed, held, returns, overdue, openExceptions, manifestDiscrepancies,
+  return { scope: (branchFocused ? "branch" : "national") as "branch" | "national", canViewFinancials, canViewAudit, metrics: { totalActive, todayBookings, inTransit, outForDelivery, deliveredToday, failed, held, returns, overdue, openExceptions, manifestDiscrepancies,
     creditOutstanding: balances[0]?.credit ?? 0, codOutstanding: balances[0]?.cod ?? 0, revenueToday: revenue[0]?.total ?? 0 }, branchQueues,
     performance: performance.map((row) => ({ branch: branches.get(String(row._id))?.name ?? "Unknown", code: branches.get(String(row._id))?.code, active: row.active, delivered: row.delivered })), recentActivity };
 }
