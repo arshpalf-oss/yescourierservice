@@ -5,7 +5,7 @@ import { CashCollection } from "@/models/finance";
 import type { ActorContext, ShipmentStatus } from "@/types/domain";
 import type { shipmentListSchema, shipmentPatchSchema, shipmentCancelSchema } from "@/lib/validation/schemas";
 import type { z } from "zod";
-import { assertPermission, hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { assertPermission, canViewCustomerFinance, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { ConflictError, NotFoundError } from "@/lib/domain/errors";
 import { getShipmentForActor } from "@/lib/domain/shipment-query";
@@ -21,11 +21,11 @@ export interface ShipmentListItem {
   originBranch?: { name: string; code: string; city: string } | null; destinationBranch?: { name: string; code: string; city: string } | null; currentBranch?: { name: string; code: string; city: string } | null;
   receiverSnapshot: { name: string; city: string; state: string; mobile?: string; address?: string; pinCode?: string };
   currentCustody?: { name: string } | null; parcelDetails: { packages: number; category?: string; specialInstructions?: string };
-  chargeableWeight?: number; deliveryAttemptCount?: number; activeDeliveryRun?: string | null;
+  chargeableWeight?: number; deliveryAttemptCount?: number; activeDeliveryRun?: string | null; expectedDeliveryDate?: Date | string | null; exceptionState?: string;
   paymentSnapshot?: { paymentType: string; codAmount: number; amountDue: number; collectionStatus?: string };
   pricingSnapshot?: { total: number };
 }
-export interface ShipmentListResult { shipments: ShipmentListItem[]; total: number; page: number; pages: number; }
+export interface ShipmentListResult { shipments: ShipmentListItem[]; total: number; page: number; pages: number; truncated?: boolean; }
 
 type LooseShipment = Record<string, any>;
 function branchLabel(value: unknown) {
@@ -39,7 +39,7 @@ function listProjection(shipment: LooseShipment, actor: ActorContext, financial:
   return {
     _id: String(shipment._id), awbNumber: String(shipment.awbNumber), bookingDate: shipment.bookingDate, updatedAt: shipment.updatedAt,
     currentStatus: shipment.currentStatus, serviceType: shipment.serviceType,
-    ...(!rider ? { originBranch: branchLabel(shipment.originBranch), destinationBranch: branchLabel(shipment.destinationBranch), currentBranch: branchLabel(shipment.currentBranch), currentCustody: shipment.currentCustody ? { name: String(shipment.currentCustody.name) } : null, chargeableWeight: Number(shipment.chargeableWeight) } : {}),
+    ...(!rider ? { originBranch: branchLabel(shipment.originBranch), destinationBranch: branchLabel(shipment.destinationBranch), currentBranch: branchLabel(shipment.currentBranch), currentCustody: shipment.currentCustody ? { name: String(shipment.currentCustody.name) } : null, chargeableWeight: Number(shipment.chargeableWeight), expectedDeliveryDate: shipment.expectedDeliveryDate, exceptionState: String(shipment.exceptionState ?? "none") } : {}),
     receiverSnapshot: { name: String(receiver.name ?? ""), city: String(receiver.city ?? ""), state: String(receiver.state ?? ""), ...(rider ? { mobile: receiver.mobile, address: receiver.address, pinCode: receiver.pinCode } : {}) },
     parcelDetails: { packages: Number(parcel.packages ?? 1), category: parcel.category, ...(rider ? { specialInstructions: parcel.specialInstructions } : {}) },
     ...(rider ? { deliveryAttemptCount: Number(shipment.deliveryAttemptCount ?? 0), activeDeliveryRun: shipment.activeDeliveryRun ? String(shipment.activeDeliveryRun) : null } : {}),
@@ -60,7 +60,26 @@ export async function listShipments(actor: ActorContext, input: z.infer<typeof s
     if (branchIds) filter.$or = [{ originBranch: { $in: branchIds } }, { currentBranch: { $in: branchIds } }, { destinationBranch: { $in: branchIds } }];
   }
   if (input.awb) filter.awbNumber = new RegExp(`^${input.awb.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
+  if (input.pending) filter.currentStatus = { $nin: ["delivered", "returned_to_sender", "cancelled"] };
   if (input.status) filter.currentStatus = input.status;
+  const searchConditions: Record<string, unknown>[] = [];
+  if (input.q) {
+    const pattern = new RegExp(input.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    searchConditions.push({ $or: [{ awbNumber: pattern }, { "senderSnapshot.name": pattern }, { "senderSnapshot.mobile": pattern }, { "receiverSnapshot.name": pattern }, { "receiverSnapshot.mobile": pattern }, { "customerAccountSnapshot.customerCode": pattern }] });
+  }
+  if (input.customerId) searchConditions.push({ "customerAccountSnapshot.customerId": input.customerId });
+  if (input.paymentType) searchConditions.push({ "paymentSnapshot.paymentType": input.paymentType });
+  if (input.serviceType) searchConditions.push({ serviceType: input.serviceType });
+  if (input.city) searchConditions.push({ "receiverSnapshot.city": new RegExp(`^${input.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+  if (input.pinCode) searchConditions.push({ "receiverSnapshot.pinCode": input.pinCode });
+  if (input.ageing) {
+    const now = Date.now(); const day = 86400000;
+    if (input.ageing === "overdue") searchConditions.push({ expectedDeliveryDate: { $lt: new Date(now) } });
+    if (input.ageing === "0-2") searchConditions.push({ bookingDate: { $gte: new Date(now - 3 * day) } });
+    if (input.ageing === "3-7") searchConditions.push({ bookingDate: { $gte: new Date(now - 8 * day), $lt: new Date(now - 3 * day) } });
+    if (input.ageing === "8-plus") searchConditions.push({ bookingDate: { $lt: new Date(now - 8 * day) } });
+  }
+  if (searchConditions.length) filter.$and = [...(Array.isArray(filter.$and) ? filter.$and : []), ...searchConditions];
   if (input.branchId) {
     if (actor.role !== "delivery_rider") {
       const branch = await Branch.findById(input.branchId).lean();
@@ -70,12 +89,14 @@ export async function listShipments(actor: ActorContext, input: z.infer<typeof s
     filter.currentBranch = input.branchId;
   }
   if (input.from || input.to) filter.bookingDate = { ...(input.from ? { $gte: new Date(`${input.from}T00:00:00+05:30`) } : {}), ...(input.to ? { $lte: new Date(`${input.to}T23:59:59+05:30`) } : {}) };
-  const financial = hasPermission(actor, PERMISSIONS.financeView) || hasPermission(actor, PERMISSIONS.bookingQuote) || hasPermission(actor, PERMISSIONS.reportsFinancial);
+  const financial = canViewCustomerFinance(actor);
+  const exporting = input.format === "csv";
+  const limit = exporting ? 5000 : input.limit;
   const [shipments, total] = await Promise.all([
-    Shipment.find(filter).populate("originBranch destinationBranch currentBranch", "name code city").sort({ bookingDate: -1 }).skip((input.page - 1) * input.limit).limit(input.limit).lean(),
+    Shipment.find(filter).populate("originBranch destinationBranch currentBranch", "name code city").sort({ bookingDate: -1 }).skip(exporting ? 0 : (input.page - 1) * input.limit).limit(limit).lean(),
     Shipment.countDocuments(filter),
   ]);
-  return { shipments: (shipments as unknown as LooseShipment[]).map((shipment) => listProjection(shipment, actor, financial)), total, page: input.page, pages: Math.ceil(total / input.limit) };
+  return { shipments: (shipments as unknown as LooseShipment[]).map((shipment) => listProjection(shipment, actor, financial)), total, page: exporting ? 1 : input.page, pages: Math.ceil(total / limit), ...(exporting ? { truncated: total > shipments.length } : {}) };
 }
 
 function riderShipmentProjection(shipment: Record<string, unknown>) {
@@ -91,6 +112,30 @@ function riderShipmentProjection(shipment: Record<string, unknown>) {
   };
 }
 
+export function shipmentDetailProjection(shipment: LooseShipment, actor: ActorContext) {
+  const financial = canViewCustomerFinance(actor);
+  const parcel = shipment.parcelDetails ?? {};
+  return {
+    _id: shipment._id, awbNumber: shipment.awbNumber, currentStatus: shipment.currentStatus, serviceType: shipment.serviceType,
+    bookingDate: shipment.bookingDate, updatedAt: shipment.updatedAt, createdAt: shipment.createdAt,
+    senderSnapshot: shipment.senderSnapshot, receiverSnapshot: shipment.receiverSnapshot,
+    originBranch: shipment.originBranch, destinationBranch: shipment.destinationBranch, currentBranch: shipment.currentBranch,
+    currentCustody: shipment.currentCustody, activeBagOrContainer: shipment.activeBagOrContainer, activeManifest: shipment.activeManifest,
+    activeDeliveryRun: shipment.activeDeliveryRun, returnToOrigin: shipment.returnToOrigin,
+    actualWeight: shipment.actualWeight, volumetricWeight: shipment.volumetricWeight, chargeableWeight: shipment.chargeableWeight,
+    expectedDeliveryDate: shipment.expectedDeliveryDate, estimatedDeliveryMessage: shipment.estimatedDeliveryMessage,
+    deliveryAttemptCount: shipment.deliveryAttemptCount, exceptionState: shipment.exceptionState,
+    parcelDetails: { category: parcel.category, packages: parcel.packages, declaredValue: parcel.declaredValue, specialInstructions: parcel.specialInstructions, internalNotes: parcel.internalNotes, dimensions: parcel.dimensions },
+    ...(financial ? { pricingSnapshot: shipment.pricingSnapshot, paymentSnapshot: shipment.paymentSnapshot, customerAccountSnapshot: shipment.customerAccountSnapshot, invoice: shipment.invoice } : {}),
+  };
+}
+
+function shipmentEventProjection(event: LooseShipment) {
+  return { _id: event._id, eventType: event.eventType, toStatus: event.toStatus, description: event.description, customerMessage: event.customerMessage,
+    publicSafe: event.publicSafe, createdAt: event.createdAt, locationCity: event.locationCity, reason: event.reason,
+    actor: event.actor ? { name: event.actor.name, role: event.actor.role } : undefined };
+}
+
 export async function getShipmentDetail(awbOrId: string, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.shipmentView);
   const result = await getShipmentForActor(awbOrId, actor, true);
@@ -99,7 +144,8 @@ export async function getShipmentDetail(awbOrId: string, actor: ActorContext) {
     destination: result.destination ? { name: result.destination.name, code: result.destination.code, city: result.destination.city } : null,
     timeline: result.timeline.map((event) => ({ toStatus: event.toStatus, customerMessage: event.customerMessage, createdAt: event.createdAt, locationCity: event.locationCity })),
   };
-  return result;
+  return { shipment: shipmentDetailProjection(result.shipment as LooseShipment, actor), origin: result.origin, current: result.current, destination: result.destination,
+    timeline: result.timeline.map((event) => shipmentEventProjection(event as LooseShipment)) };
 }
 
 export async function cancelShipment(id: string, input: z.infer<typeof shipmentCancelSchema>, actor: ActorContext, device: DeviceContext = {}) {

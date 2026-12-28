@@ -23,6 +23,7 @@ import { getShipmentForActor } from "@/lib/domain/shipment-query";
 import { reduceAccountBalance } from "@/lib/domain/ledger";
 import { assertProofAttachment } from "@/lib/domain/documents";
 import { isCentAmount } from "@/lib/money";
+import { deliveryRunMutationProjection } from "@/lib/domain/delivery-dto";
 
 async function runForUpdate(id: string, session: ClientSession) {
   const run = await DeliveryRun.findById(id).session(session);
@@ -105,7 +106,7 @@ async function replayDeliveryRunCreation(input: z.infer<typeof deliveryRunCreate
   if (!existingBranch) throw new NotFoundError("Delivery run branch");
   assertBranchAccess(actor, existingBranch);
   const items = await DeliveryRunItem.find({ run: existing._id }).sort({ createdAt: 1 }).lean();
-  return { data: { run: existing, items }, duplicate: true };
+  return { data: deliveryRunMutationProjection(existing, items), duplicate: true };
 }
 
 export async function createDeliveryRun(input: z.infer<typeof deliveryRunCreateSchema>, actor: ActorContext) {
@@ -130,7 +131,7 @@ export async function createDeliveryRun(input: z.infer<typeof deliveryRunCreateS
     if (!run) throw new ConflictError("Delivery run could not be created");
     const items = await assignShipmentsToRunInternal(String(run._id), input.shipmentIds, actor, session, input.idempotencyKey ?? `create:${runNumber}`, input.ruleOverrideReason);
       await auditLog(actor, { action: "delivery_run.created", entityType: "DeliveryRun", entityId: String(run._id), newValue: { runNumber, rider: rider.name, date: input.date, itemCount: items.length }, branchId: String(branch._id) }, session);
-      return { data: { run, items }, duplicate: false };
+      return { data: deliveryRunMutationProjection(run, items), duplicate: false };
     });
   } catch (error: unknown) {
     if (typeof error === "object" && error && "code" in error && error.code === 11000) {

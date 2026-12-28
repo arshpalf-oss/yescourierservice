@@ -15,14 +15,14 @@ interface RiderOption { _id: string; name: string; phone?: string; branchIds: st
 interface VehicleOption { _id: string; registrationNumber: string; type: string; branch: string; capacityNote?: string }
 interface ShipmentOption {
   _id: string; awbNumber: string; branch: string; currentStatus: string; receiverCity: string;
-  deliveryAttemptCount: number; custodySince: Date | string; paymentType: string; codAmount: number;
+  deliveryAttemptCount: number; custodySince: Date | string; paymentType?: string; codAmount?: number;
 }
 interface Props {
   branches: BranchOption[]; riders: RiderOption[]; vehicles: VehicleOption[]; shipments: ShipmentOption[];
-  shipmentTotal: number; defaultDate: string; maxDeliveryAttempts: number; canOverride: boolean;
+  shipmentTotal: number; defaultDate: string; maxDeliveryAttempts: number; canOverride: boolean; canViewFinance: boolean;
 }
 
-export function DeliveryRunForm({ branches, riders, vehicles, shipments, shipmentTotal, defaultDate, maxDeliveryAttempts, canOverride }: Props) {
+export function DeliveryRunForm({ branches, riders, vehicles, shipments, shipmentTotal, defaultDate, maxDeliveryAttempts, canOverride, canViewFinance }: Props) {
   const [branchId, setBranchId] = useState("");
   const [riderId, setRiderId] = useState("");
   const [vehicleId, setVehicleId] = useState("");
@@ -102,7 +102,7 @@ export function DeliveryRunForm({ branches, riders, vehicles, shipments, shipmen
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-xs font-black">{shipment.awbNumber}</span><span className="text-[11px] font-bold text-slate-500">{titleCase(shipment.currentStatus)}</span></span>
                     <span className="mt-1 block text-xs text-slate-500">{shipment.receiverCity} · {shipment.deliveryAttemptCount} prior attempt{shipment.deliveryAttemptCount === 1 ? "" : "s"} · Held since {formatDate(shipment.custodySince, true)}</span>
-                    {shipment.paymentType === "cod" && <span className="mt-1 block text-xs font-bold text-amber-800">COD {formatMoney(shipment.codAmount)}</span>}
+                    {canViewFinance && shipment.paymentType === "cod" && <span className="mt-1 block text-xs font-bold text-amber-800">COD {formatMoney(shipment.codAmount)}</span>}
                     {attemptWarning && <span className="mt-1 block text-xs font-bold text-red-700">Maximum attempts reached; an authorized override reason is required.</span>}
                   </span>
                 </label>

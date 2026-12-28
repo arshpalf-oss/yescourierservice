@@ -108,11 +108,11 @@ ManifestItemSchema.index({ manifest: 1, bag: 1 }, { unique: true, partialFilterE
 ManifestItemSchema.index({ shipment: 1, status: 1 });
 
 export interface IScanRecord {
-  idempotencyKey: string; requestHash: string; entityType: "shipment" | "bag" | "manifest" | "delivery_run"; entityId: Types.ObjectId; action: string;
+  idempotencyKey: string; requestHash: string; entityType: "shipment" | "bag" | "manifest" | "delivery_run" | "load_intimation" | "household_goods" | "third_party_consent" | "eway_bill"; entityId: Types.ObjectId; action: string;
   actor: Types.ObjectId; branch: Types.ObjectId; requestId: string; deviceId: string; userAgent?: string; result: "success" | "duplicate" | "error"; response?: Record<string, unknown>; createdAt: Date;
 }
 const ScanRecordSchema = new Schema<IScanRecord>({
-  idempotencyKey: { type: String, required: true, unique: true, immutable: true }, requestHash: { type: String, required: true, immutable: true }, entityType: { type: String, enum: ["shipment", "bag", "manifest", "delivery_run"], required: true }, entityId: { type: Schema.Types.ObjectId, required: true, index: true },
+  idempotencyKey: { type: String, required: true, unique: true, immutable: true }, requestHash: { type: String, required: true, immutable: true }, entityType: { type: String, enum: ["shipment", "bag", "manifest", "delivery_run", "load_intimation", "household_goods", "third_party_consent", "eway_bill"], required: true }, entityId: { type: Schema.Types.ObjectId, required: true, index: true },
   action: { type: String, required: true }, actor: { type: Schema.Types.ObjectId, ref: "User", required: true }, branch: { type: Schema.Types.ObjectId, ref: "Branch", required: true }, requestId: { type: String, required: true },
   deviceId: { type: String, required: true, default: "unknown" }, userAgent: { type: String, maxlength: 500 },
   result: { type: String, enum: ["success", "duplicate", "error"], required: true }, response: Schema.Types.Mixed, createdAt: { type: Date, default: Date.now, immutable: true },

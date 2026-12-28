@@ -9,7 +9,7 @@ import { assertActiveAssignedBranchAccess, assertBranchAccess } from "@/lib/auth
 
 export interface DeviceContext { deviceId?: string; userAgent?: string; }
 export interface ScanContext extends DeviceContext {
-  actor: ActorContext; idempotencyKey: string; entityType: "shipment" | "bag" | "manifest" | "delivery_run";
+  actor: ActorContext; idempotencyKey: string; entityType: "shipment" | "bag" | "manifest" | "delivery_run" | "load_intimation" | "household_goods" | "third_party_consent" | "eway_bill";
   entityId: string; action: string; branchId: string; payload: unknown;
 }
 export interface IdempotentResult<T> { data: T; duplicate: boolean; }

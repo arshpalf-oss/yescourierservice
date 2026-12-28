@@ -6,7 +6,7 @@ import { requirePageActor } from "@/lib/auth/page";
 import { getDeliveryRun } from "@/lib/domain/operations-query";
 import { deliveryOptions } from "@/lib/domain/delivery-options";
 import { getSettings } from "@/lib/domain/settings";
-import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { canViewCustomerFinance, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { NotFoundError } from "@/lib/domain/errors";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { EmptyState } from "@/components/shared/data-state";
@@ -32,7 +32,7 @@ export default async function DeliveryRunDetailPage({ params }: { params: Promis
   ]);
   const actionProps = {
     id: run._id, status: run.status, canManage, canHandover,
-    canOverride: settings.delivery.overrideRoles.includes(actor.role),
+    canOverride: settings.delivery.overrideRoles.includes(actor.role), canViewFinance: canViewCustomerFinance(actor),
     items: items.map((item) => ({ _id: item._id, shipmentId: item.shipment?._id ?? "", awbNumber: item.awbNumber, status: item.status })),
     eligibleShipments: options?.shipments ?? [],
   };
@@ -54,7 +54,7 @@ export default async function DeliveryRunDetailPage({ params }: { params: Promis
             {itemTotal > items.length && <p className="border-b border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900">Showing the first {items.length} of {itemTotal} items. Narrow the run size or use the API for the complete reconciliation export.</p>}
             {items.length ? <div className="divide-y">{items.map((item) => <div key={item._id} className="grid gap-4 p-5 lg:grid-cols-[1fr_1fr_auto] lg:items-start">
               <div><Link href={`/admin/shipments/${item.awbNumber}`} className="font-mono text-sm font-black text-brand-700">{item.awbNumber}</Link><p className="mt-2 text-xs text-slate-500">{item.shipment?.receiverSnapshot.name ?? "Shipment unavailable"}{item.shipment ? ` · ${item.shipment.receiverSnapshot.city}` : ""}</p>{item.shipment?.parcelDetails.specialInstructions && <p className="mt-2 rounded-lg bg-blue-50 p-2 text-xs leading-5 text-blue-900">{item.shipment.parcelDetails.specialInstructions}</p>}</div>
-              <div className="text-xs leading-5 text-slate-500"><p>Shipment: <strong className="text-ink">{titleCase(item.shipment?.currentStatus ?? "unavailable")}</strong></p><p>Run item: <strong className="text-ink">{titleCase(item.status)}</strong></p>{item.shipment && item.shipment.payment.collectionDue > 0 && <p className="font-bold text-amber-800">Collection due {formatMoney(item.shipment.payment.collectionDue)}</p>}<p>Handover {formatDate(item.handoverAt, true)} · Completed {formatDate(item.completedAt ?? item.returnedAt, true)}</p>{item.notes && <p className="mt-1 rounded-lg bg-slate-50 p-2 text-slate-700">{item.notes}</p>}</div>
+              <div className="text-xs leading-5 text-slate-500"><p>Shipment: <strong className="text-ink">{titleCase(item.shipment?.currentStatus ?? "unavailable")}</strong></p><p>Run item: <strong className="text-ink">{titleCase(item.status)}</strong></p>{item.shipment && !item.shipment.payment && <p className="font-bold text-slate-500">Collection values restricted by finance permission</p>}{item.shipment && Number(item.shipment.payment?.collectionDue ?? 0) > 0 && <p className="font-bold text-amber-800">Collection due {formatMoney(item.shipment.payment?.collectionDue)}</p>}<p>Handover {formatDate(item.handoverAt, true)} · Completed {formatDate(item.completedAt ?? item.returnedAt, true)}</p>{item.notes && <p className="mt-1 rounded-lg bg-slate-50 p-2 text-slate-700">{item.notes}</p>}</div>
               <StatusBadge status={item.status} />
             </div>)}</div> : <EmptyState title="No parcels assigned" description="Use the assignment panel to add eligible destination parcels before handover." />}
           </CardContent></Card>

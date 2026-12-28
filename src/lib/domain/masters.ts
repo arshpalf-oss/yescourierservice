@@ -103,7 +103,7 @@ export async function listPincodeServiceability(actor: ActorContext, input: List
 }
 export async function archivePincodeServiceability(id: string, reason: string, actor: ActorContext) { return archiveRecord(PincodeServiceability, id, actor, reason, "PincodeServiceability"); }
 
-const areaData = (input: z.infer<typeof deliveryAreaSchema>) => ({ areaCode: input.areaCode, name: input.name, pinCode: input.pinCode, city: input.city, state: input.state, deliveryDays: input.deliveryDays, codAvailable: input.codAvailable, pickupAvailable: input.pickupAvailable, remarks: input.remarks });
+const areaData = (input: z.infer<typeof deliveryAreaSchema>) => ({ areaCode: input.areaCode, name: input.name, pinCode: input.pinCode, city: input.city, state: input.state, zone: input.zone, serviceTypes: input.serviceTypes, deliveryDays: input.deliveryDays, codAvailable: input.codAvailable, pickupAvailable: input.pickupAvailable, remarks: input.remarks });
 export async function createDeliveryArea(input: z.infer<typeof deliveryAreaSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.masterManage);
   return withTransaction((session) => createRecord(DeliveryArea, actor, areaData(input), input.branchId, "DeliveryArea", "delivery_area.created", input.reason, session));
@@ -115,11 +115,14 @@ export async function updateDeliveryArea(id: string, input: z.infer<typeof deliv
 export async function listDeliveryAreas(actor: ActorContext, input: ListInput) {
   assertPermission(actor, PERMISSIONS.masterView);
   const result = await listRecords(DeliveryArea, actor, input, ["branch"], ["areaCode", "name", "pinCode", "city", "state"]);
-  return { ...result, records: result.records.map((record) => ({ ...record, _id: String(record._id), branch: record.branch ? { _id: String(record.branch._id), name: record.branch.name, code: record.branch.code, city: record.branch.city } : null })) };
+  return { ...result, records: result.records.map((record) => ({ _id: String(record._id), areaCode: record.areaCode, name: record.name, pinCode: record.pinCode, city: record.city, state: record.state, zone: record.zone, serviceTypes: record.serviceTypes ?? ["standard"],
+    deliveryDays: record.deliveryDays, codAvailable: record.codAvailable, pickupAvailable: record.pickupAvailable, remarks: record.remarks, active: record.active, archivedAt: record.archivedAt, createdAt: record.createdAt, updatedAt: record.updatedAt,
+    branch: record.branch ? { _id: String(record.branch._id), name: record.branch.name, code: record.branch.code, city: record.branch.city } : null })) };
 }
 export async function archiveDeliveryArea(id: string, reason: string, actor: ActorContext) { return archiveRecord(DeliveryArea, id, actor, reason, "DeliveryArea"); }
 
-const employeeData = (input: z.infer<typeof employeeSchema>) => ({ employeeCode: input.employeeCode, user: input.userId, name: input.name, mobile: input.mobile, email: input.email || undefined, designation: input.designation, employmentType: input.employmentType, region: input.regionId, joiningDate: input.joiningDate ? new Date(`${input.joiningDate}T00:00:00+05:30`) : undefined, exitDate: input.exitDate ? new Date(`${input.exitDate}T00:00:00+05:30`) : undefined, notes: input.notes });
+const employeeData = (input: z.infer<typeof employeeSchema>) => ({ employeeCode: input.employeeCode, user: input.userId, name: input.name, mobile: input.mobile, email: input.email || undefined, designation: input.designation, department: input.department, employmentType: input.employmentType,
+  address: input.address, emergencyContactName: input.emergencyContactName, emergencyContactMobile: input.emergencyContactMobile, region: input.regionId, joiningDate: input.joiningDate ? new Date(`${input.joiningDate}T00:00:00+05:30`) : undefined, exitDate: input.exitDate ? new Date(`${input.exitDate}T00:00:00+05:30`) : undefined, notes: input.notes });
 export async function createEmployee(input: z.infer<typeof employeeSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.masterManage);
   if (input.userId) {
@@ -137,21 +140,59 @@ export async function listEmployees(actor: ActorContext, input: ListInput) {
   assertPermission(actor, PERMISSIONS.masterView);
   const result = await listRecords(Employee, actor, input, ["branch"], ["employeeCode", "name", "designation", "mobile"]);
   const canViewContact = hasPermission(actor, PERMISSIONS.masterManage) || hasPermission(actor, PERMISSIONS.userManage);
-  return { ...result, records: result.records.map((record) => ({ _id: String(record._id), employeeCode: record.employeeCode, name: record.name, designation: record.designation, employmentType: record.employmentType, active: record.active, archivedAt: record.archivedAt, joiningDate: record.joiningDate, exitDate: record.exitDate, branch: record.branch ? { _id: String(record.branch._id), name: record.branch.name, code: record.branch.code, city: record.branch.city } : null, ...(canViewContact ? { mobile: record.mobile, email: record.email, notes: record.notes, userId: record.user ? String(record.user) : null } : {}) })) };
+  return { ...result, records: result.records.map((record) => ({ _id: String(record._id), employeeCode: record.employeeCode, name: record.name, designation: record.designation, department: record.department, employmentType: record.employmentType, active: record.active, archivedAt: record.archivedAt, joiningDate: record.joiningDate, exitDate: record.exitDate, branch: record.branch ? { _id: String(record.branch._id), name: record.branch.name, code: record.branch.code, city: record.branch.city } : null, ...(canViewContact ? { mobile: record.mobile, email: record.email, address: record.address, emergencyContactName: record.emergencyContactName, emergencyContactMobile: record.emergencyContactMobile, notes: record.notes, userId: record.user ? String(record.user) : null } : {}) })) };
 }
 export async function archiveEmployee(id: string, reason: string, actor: ActorContext) { return archiveRecord(Employee, id, actor, reason, "Employee"); }
+
+/** Authenticated serviceability with operational branch labels, still no staff/customer data. */
+export async function searchServiceabilityForActor(pinCode: string, actor: ActorContext) {
+  assertPermission(actor, PERMISSIONS.dashboard);
+  if (!/^\d{6}$/.test(pinCode)) throw new ValidationError("Enter a 6-digit PIN code");
+  const ids = await scopeBranchIds(actor);
+  const scope = anyBranchScope(ids, ["branch"]);
+  const [pincodeRecords, deliveryRecords] = await Promise.all([
+    PincodeServiceability.find({ ...scope, pinCode, active: true, archivedAt: { $exists: false } }).populate("branch", "name code city state active archivedAt").sort({ areaCode: 1 }).limit(50).lean(),
+    DeliveryArea.find({ ...scope, pinCode, active: true, archivedAt: { $exists: false } }).populate("branch", "name code city state active archivedAt").sort({ areaCode: 1 }).limit(50).lean(),
+  ]);
+  const records: Loose[] = [...pincodeRecords, ...deliveryRecords].map((record) => {
+    const branch = record.branch as unknown as Loose | null;
+    const delivery = "name" in record;
+    return { ...record, areaName: delivery ? record.name : record.areaName, zone: delivery ? record.zone : record.areaCode,
+      serviceTypes: record.serviceTypes?.length ? record.serviceTypes : ["standard"], city: delivery ? record.city : branch?.city, state: delivery ? record.state : branch?.state };
+  });
+  const areas = records.filter((record) => {
+    const branch = record.branch as unknown as Loose | null;
+    return branch && typeof branch === "object" && branch.active === true && !branch.archivedAt;
+  }).map((record) => {
+    const branch = record.branch as unknown as Loose;
+    return {
+      areaCode: record.areaCode, areaName: record.areaName, zone: record.zone,
+      branch: { code: String(branch.code), name: String(branch.name) }, city: String(record.city ?? branch.city), state: String(record.state ?? branch.state),
+      serviceTypes: record.serviceTypes, codAvailable: record.codAvailable, pickupAvailable: record.pickupAvailable,
+      deliveryDays: record.deliveryDays, restrictions: record.remarks || "No additional restrictions recorded",
+    };
+  });
+  return { pinCode, serviceable: areas.length > 0, areas, message: areas.length ? "Active serviceability records found in your authorized scope." : "No active serviceability record covers this PIN code in your authorized scope." };
+}
 
 /** Public-safe serviceability: no employee, customer, address or contact fields. */
 export async function checkPincodeServiceability(pinCode: string) {
   if (!/^\d{6}$/.test(pinCode)) throw new ValidationError("Enter a 6-digit PIN code");
-  const records = await PincodeServiceability.find({ pinCode, active: true, archivedAt: { $exists: false } }).populate("branch", "city state active archivedAt").limit(50).lean();
+  const [pincodeRecords, deliveryRecords] = await Promise.all([
+    PincodeServiceability.find({ pinCode, active: true, archivedAt: { $exists: false } }).populate("branch", "city state active archivedAt").limit(50).lean(),
+    DeliveryArea.find({ pinCode, active: true, archivedAt: { $exists: false } }).populate("branch", "city state active archivedAt").limit(50).lean(),
+  ]);
+  const records: Loose[] = [...pincodeRecords, ...deliveryRecords].map((record) => {
+    const branch = record.branch as unknown as Loose | null; const delivery = "name" in record;
+    return { ...record, areaName: delivery ? record.name : record.areaName, serviceTypes: record.serviceTypes?.length ? record.serviceTypes : ["standard"], city: delivery ? record.city : branch?.city, state: delivery ? record.state : branch?.state, branch };
+  });
   const available = records.filter((record) => {
     const branch = record.branch as unknown as Loose | null;
     return branch && typeof branch === "object" && branch.active === true && !branch.archivedAt;
   });
   return {
     pinCode, serviceable: available.length > 0,
-    areas: available.map((record) => ({ areaCode: record.areaCode, areaName: record.areaName, serviceTypes: record.serviceTypes, codAvailable: record.codAvailable, pickupAvailable: record.pickupAvailable, deliveryDays: record.deliveryDays, city: (record.branch as unknown as Loose).city, state: (record.branch as unknown as Loose).state })),
+    areas: available.map((record) => ({ areaCode: record.areaCode, areaName: record.areaName, serviceTypes: record.serviceTypes, codAvailable: record.codAvailable, pickupAvailable: record.pickupAvailable, deliveryDays: record.deliveryDays, city: record.city, state: record.state })),
     message: available.length ? "Serviceability is configured for this PIN code. Confirm the exact address and timing with the branch before booking." : "No active serviceability record covers this PIN code. Contact YCS for a manual review; this is not a guarantee of refusal.",
   };
 }

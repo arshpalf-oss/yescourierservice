@@ -11,6 +11,7 @@ import { assertPermission, hasPermission, PERMISSIONS } from "@/lib/permissions"
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { ForbiddenError, NotFoundError } from "@/lib/domain/errors";
 import { canAccessOperationalRegion, emptyScopeFilter, scopeBranchIds } from "@/lib/domain/queries";
+import { csvCell } from "@/lib/csv";
 
 export type ReportRow = Record<string, any>;
 export interface ReportResult { report: string; columns: string[]; rows: ReportRow[]; generatedAt: string; total?: number; page?: number; pages?: number; }
@@ -64,9 +65,9 @@ async function branchMap(ids: unknown[]) {
 function result(report: string, rows: ReportRow[], columns?: string[], pagination?: { total: number; page: number; pages: number }): ReportResult {
   return { report, rows, columns: columns ?? (rows[0] ? Object.keys(rows[0]) : ["message"]), generatedAt: new Date().toISOString(), ...pagination };
 }
-const reportSkip = (input: ReportInput) => input.format === "csv" ? 0 : (input.page - 1) * input.limit;
-const reportLimit = (input: ReportInput) => input.format === "csv" ? 5000 : input.limit;
-const pageMeta = (input: ReportInput, total: number) => ({ total, page: input.format === "csv" ? 1 : input.page, pages: Math.ceil(total / reportLimit(input)) });
+const reportSkip = (input: ReportInput) => input.format !== "json" ? 0 : (input.page - 1) * input.limit;
+const reportLimit = (input: ReportInput) => input.format !== "json" ? 5000 : input.limit;
+const pageMeta = (input: ReportInput, total: number) => ({ total, page: input.format !== "json" ? 1 : input.page, pages: Math.ceil(total / reportLimit(input)) });
 
 export async function runReport(input: ReportInput, actor: ActorContext): Promise<ReportResult> {
   assertPermission(actor, PERMISSIONS.reportsView);
@@ -282,11 +283,6 @@ export async function runReport(input: ReportInput, actor: ActorContext): Promis
   }
 }
 
-function csvCell(value: unknown): string {
-  let text = value === null || value === undefined ? "" : value instanceof Date ? value.toISOString() : typeof value === "object" ? JSON.stringify(value) : String(value);
-  if (/^[=+\-@]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
 export function reportToCsv(report: ReportResult): string {
   return `\uFEFF${report.columns.map(csvCell).join(",")}\r\n${report.rows.map((row) => report.columns.map((column) => csvCell(row[column])).join(",")).join("\r\n")}`;
 }

@@ -10,7 +10,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 export interface AdminField {
   name: string;
   label: string;
-  type?: "text" | "email" | "password" | "number" | "date" | "textarea" | "json" | "select" | "checkbox" | "checkbox-group" | "hidden";
+  type?: "text" | "email" | "password" | "number" | "date" | "datetime-local" | "textarea" | "json" | "select" | "checkbox" | "checkbox-group" | "hidden";
   required?: boolean;
   options?: { value: string; label: string }[];
   defaultValue?: string | number | boolean | string[];
@@ -23,8 +23,8 @@ export interface AdminField {
   className?: string;
 }
 
-export function AdminMutationForm({ title, description, endpoint, method = "POST", fields, submitLabel = "Save changes", successMessage = "Changes saved", defaultOpen = false }: {
-  title: string; description?: string; endpoint: string; method?: "POST" | "PATCH" | "DELETE"; fields: AdminField[]; submitLabel?: string; successMessage?: string; defaultOpen?: boolean;
+export function AdminMutationForm({ title, description, endpoint, method = "POST", fields, submitLabel = "Save changes", successMessage = "Changes saved", defaultOpen = false, idempotent = false }: {
+  title: string; description?: string; endpoint: string; method?: "POST" | "PATCH" | "DELETE"; fields: AdminField[]; submitLabel?: string; successMessage?: string; defaultOpen?: boolean; idempotent?: boolean;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(defaultOpen);
@@ -55,7 +55,7 @@ export function AdminMutationForm({ title, description, endpoint, method = "POST
       } else if (field.split) body[field.name] = value.split(field.split).map((item) => item.trim()).filter(Boolean);
       else body[field.name] = value;
     }
-    const response = await run(endpoint, body, { method, idempotent: false });
+    const response = await run(endpoint, body, { method, idempotent });
     if (response) { notify(successMessage); formRef.current?.reset(); setOpen(false); router.refresh(); }
   }
 

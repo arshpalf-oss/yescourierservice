@@ -6,7 +6,7 @@ import { CashCollection, Invoice, Remittance } from "@/models/finance";
 import type { ActorContext } from "@/types/domain";
 import type { z } from "zod";
 import type { adminListSchema } from "@/lib/validation/schemas";
-import { assertPermission, PERMISSIONS } from "@/lib/permissions";
+import { assertPermission, canViewCustomerFinance, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { NotFoundError } from "@/lib/domain/errors";
 import { anyBranchScope, authorizedScopeBranchIds, emptyScopeFilter, listAccessibleBranches, scopeBranchIds } from "@/lib/domain/queries";
@@ -87,8 +87,9 @@ export async function listCustomersDirectory(actor: ActorContext, input: AdminLi
     input.branchId ? { homeBranch: input.branchId } : {}, input.customerId ? { _id: input.customerId } : {},
     input.status ? { accountStatus: input.status } : {}, search(input.q, ["name", "customerCode", "company", "mobile", "city"]),
   ]);
+  const canViewFinancials = canViewCustomerFinance(actor);
   const [rows, total] = await Promise.all([
-    Customer.find(filter).populate("homeBranch", "name code city region").select("customerCode name mobile email company gstNumber address city state pinCode type accountStatus creditLimit codLimit outstandingBalance codOutstanding homeBranch createdAt")
+    Customer.find(filter).populate("homeBranch", "name code city region").select(`customerCode name mobile email company gstNumber address city state pinCode type accountStatus homeBranch createdAt ${canViewFinancials ? "creditLimit codLimit outstandingBalance codOutstanding" : ""}`)
       .sort({ name: 1 }).skip((input.page - 1) * input.limit).limit(input.limit).lean(),
     Customer.countDocuments(filter),
   ]);

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Boxes, ClipboardList, FileText, MapPin, PackageCheck, Route, UserRound } from "lucide-react";
 import { requirePageActor } from "@/lib/auth/page";
 import { getShipmentDetail } from "@/lib/domain/shipments";
-import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { canViewCustomerFinance, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { getSettings } from "@/lib/domain/settings";
 import { DeliveryProof, FailedDeliveryAttempt, ReturnToOriginRecord } from "@/models/delivery";
 import { NotFoundError } from "@/lib/domain/errors";
@@ -29,7 +29,7 @@ export default async function ShipmentDetailPage({ params }: { params: Promise<{
   try { detail = serialize(await getShipmentDetail(id, actor)) as unknown as Detail; } catch (error) { if (error instanceof NotFoundError) notFound(); throw error; }
   const { shipment } = detail;
   const [proofs, failures, returns, settings] = await Promise.all([DeliveryProof.find({ shipment: shipment._id }).sort({ createdAt: -1 }).lean(), FailedDeliveryAttempt.find({ shipment: shipment._id }).sort({ attemptNumber: -1 }).lean(), ReturnToOriginRecord.find({ shipment: shipment._id }).lean(), getSettings()]);
-  const canViewFinancials = hasPermission(actor, PERMISSIONS.financeView) || hasPermission(actor, PERMISSIONS.bookingQuote) || hasPermission(actor, PERMISSIONS.reportsFinancial);
+  const canViewFinancials = canViewCustomerFinance(actor);
   return <div className="mx-auto max-w-[1500px]"><div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between"><div><Link href="/admin/shipments" className="text-xs font-bold text-brand-700">← Back to shipment register</Link><div className="mt-3 flex flex-wrap items-center gap-3"><h1 className="break-all font-mono text-2xl font-black tracking-tight sm:text-3xl">{shipment.awbNumber}</h1><StatusBadge status={shipment.currentStatus} /></div><p className="admin-subtitle">Booked {formatDate(shipment.bookingDate, true)} · Last updated {formatDate(shipment.updatedAt, true)} · {titleCase(shipment.serviceType)}</p></div><div className="flex gap-2"><Link href={`/track?awb=${encodeURIComponent(shipment.awbNumber)}`} target="_blank" className="inline-flex min-h-10 items-center rounded-xl border bg-white px-4 text-xs font-bold">Preview public tracking</Link></div></div>
     <div className="grid gap-6 xl:grid-cols-[1fr_360px]"><div className="space-y-6"><section className="card grid gap-5 p-5 sm:grid-cols-3 sm:p-6"><Location label="Origin" value={detail.origin} /><Location label="Current location" value={detail.current} /><Location label="Destination" value={detail.destination} /><div className="sm:col-span-3 rounded-xl bg-slate-50 p-4 text-xs leading-5 text-slate-600"><strong>Custody:</strong> {shipment.currentCustody.type} · {shipment.currentCustody.name} · since {formatDate(shipment.currentCustody.since, true)}{shipment.expectedDeliveryDate ? <> · Expected: {formatDate(shipment.expectedDeliveryDate, true)}</> : ""}{shipment.estimatedDeliveryMessage ? ` · ${shipment.estimatedDeliveryMessage}` : ""}</div></section>
       <div className="grid gap-6 lg:grid-cols-2"><AddressCard title="Sender snapshot · immutable" address={shipment.senderSnapshot} /><AddressCard title="Receiver snapshot · immutable" address={shipment.receiverSnapshot} /></div>

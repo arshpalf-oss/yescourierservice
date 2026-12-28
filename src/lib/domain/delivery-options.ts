@@ -1,7 +1,7 @@
 import { Branch, Vehicle } from "@/models/core";
 import { Shipment } from "@/models/operations";
 import type { ActorContext } from "@/types/domain";
-import { assertPermission, PERMISSIONS } from "@/lib/permissions";
+import { assertPermission, canViewCustomerFinance, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { NotFoundError } from "@/lib/domain/errors";
 import { listAccessibleBranches, listAssignableRiders } from "@/lib/domain/queries";
@@ -17,6 +17,7 @@ export async function deliveryOptions(actor: ActorContext, branchId?: string) {
   const accessible = await listAccessibleBranches(actor);
   const branches = accessible.filter((branch) => branch.capabilities.includes("delivery_branch") && (!branchId || String(branch._id) === branchId));
   const ids = branches.map((branch) => String(branch._id));
+  const financialFields = canViewCustomerFinance(actor) ? " paymentSnapshot.paymentType paymentSnapshot.codAmount" : "";
   if (!ids.length) return { branches: [], riders: [], vehicles: [], shipments: [], shipmentTotal: 0 };
   const locationScope = (field: string) => ({ [field]: { $in: ids } });
   const [riders, vehicles, shipments, shipmentTotal] = await Promise.all([
@@ -28,7 +29,7 @@ export async function deliveryOptions(actor: ActorContext, branchId?: string) {
       currentStatus: { $in: ["received_at_destination_branch", "delivery_attempt_failed", "held_at_branch"] },
       activeDeliveryRun: null, activeManifest: null, activeBagOrContainer: null,
       ...(branchId ? { currentBranch: branchId, destinationBranch: branchId } : {}),
-    }).select("awbNumber currentBranch destinationBranch currentStatus receiverSnapshot.city deliveryAttemptCount currentCustody.since paymentSnapshot.paymentType paymentSnapshot.codAmount bookingDate")
+    }).select(`awbNumber currentBranch destinationBranch currentStatus receiverSnapshot.city deliveryAttemptCount currentCustody.since bookingDate${financialFields}`)
       .sort({ bookingDate: 1 }).limit(500).lean(),
     Shipment.countDocuments({
       ...locationScope("currentBranch"), ...locationScope("destinationBranch"),
@@ -48,8 +49,8 @@ export async function deliveryOptions(actor: ActorContext, branchId?: string) {
     shipments: shipments.map((shipment) => ({
       _id: String(shipment._id), awbNumber: String(shipment.awbNumber), branch: String(shipment.currentBranch), currentStatus: String(shipment.currentStatus),
       receiverCity: String(shipment.receiverSnapshot?.city ?? ""), deliveryAttemptCount: Number(shipment.deliveryAttemptCount ?? 0),
-      custodySince: shipment.currentCustody.since, paymentType: String(shipment.paymentSnapshot?.paymentType ?? ""),
-      codAmount: Number(shipment.paymentSnapshot?.codAmount ?? 0),
+      custodySince: shipment.currentCustody.since,
+      ...(canViewCustomerFinance(actor) ? { paymentType: String(shipment.paymentSnapshot?.paymentType ?? ""), codAmount: Number(shipment.paymentSnapshot?.codAmount ?? 0) } : {}),
     })),
     shipmentTotal,
   };

@@ -67,8 +67,14 @@ export function BulkScanWorkbench({ branches, modes, initialSessionId }: { branc
   const itemFingerprint = useRef("");
   const receiptKey = useRef(newIdempotencyKey());
   const receiptFingerprint = useRef("");
+  const cameraCodesRef = useRef<Set<string>>(new Set());
+  const cameraSessionRef = useRef("");
 
   const applyDetail = useCallback((detail: Detail) => {
+    if (cameraSessionRef.current !== detail.session._id) {
+      cameraSessionRef.current = detail.session._id;
+      cameraCodesRef.current.clear();
+    }
     setSession(detail.session); setItems(detail.items); setMode(detail.session.mode);
     const receipt = detail.session.context?.receiptPayload;
     setManifestId(receipt?.manifestId ?? detail.session.context?.manifestId ?? "");
@@ -121,18 +127,22 @@ export function BulkScanWorkbench({ branches, modes, initialSessionId }: { branc
     return value as Record<string, unknown>;
   }
 
-  async function sendItem(retryItem?: Item) {
+  async function sendItem(retryItem?: Item, scannedCode?: string) {
     if (!session) return;
     setBusy(retryItem ? `retry:${retryItem._id}` : "item"); setError(""); setNotice("");
     try {
       const payload = retryItem ? retryItem.payload : payloadObject();
-      const itemCode = (retryItem?.normalizedCode ?? code).trim().toUpperCase();
+      const itemCode = (retryItem?.normalizedCode ?? scannedCode ?? code).trim().toUpperCase();
       const itemAction = retryItem?.action ?? action;
       const key = retryItem?.idempotencyKey ?? itemKey.current;
       if (!retryItem) {
         const fingerprint = JSON.stringify({ sessionId: session._id, branchId: branchIdOf(session), itemCode, itemAction, payload });
         if (itemFingerprint.current !== fingerprint) { itemFingerprint.current = fingerprint; itemKey.current = newIdempotencyKey(); }
       }
+      // Mark a camera code only after local payload validation and immediately
+      // before the network request. A timeout remains non-repeatable automatically,
+      // while a JSON error leaves the code available after the user fixes it.
+      if (scannedCode) cameraCodesRef.current.add(itemCode);
       const response = await apiRequest<Response>(`/api/v1/scan-sessions/${session._id}/items${retryItem ? "?retry=true" : ""}`, {
         method: "POST", body: JSON.stringify({ sessionId: session._id, branchId: branchIdOf(session), code: itemCode, action: itemAction, payload, idempotencyKey: retryItem ? key : itemKey.current }),
       });
@@ -140,6 +150,20 @@ export function BulkScanWorkbench({ branches, modes, initialSessionId }: { branc
       if (!retryItem) { itemKey.current = newIdempotencyKey(); itemFingerprint.current = ""; setCode(""); setPayloadText("{}"); }
       await refresh(session._id);
     } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(""); }
+  }
+
+  async function submitScanned(scannedCode: string) {
+    if (!session || session.status !== "active") return;
+    const normalized = scannedCode.trim().toUpperCase();
+    if (!normalized) return;
+    if (cameraCodesRef.current.has(normalized)) {
+      setNotice(`${normalized} was already submitted in this camera run. Use its durable ledger retry if reconciliation is needed.`);
+      return;
+    }
+    // The workbench marks the code immediately before the network request;
+    // validation failures therefore remain correctable without a duplicate submission.
+    setCode(scannedCode);
+    await sendItem(undefined, scannedCode);
   }
 
   async function changeStatus(status: Session["status"]) {
@@ -213,9 +237,10 @@ export function BulkScanWorkbench({ branches, modes, initialSessionId }: { branc
       {session.status === "active" && <form onSubmit={(event) => { event.preventDefault(); void sendItem(); }} className="space-y-4 rounded-2xl bg-slate-50 p-4">
         <h4 className="font-black">2. Submit an item</h4>
         <div className="grid gap-4 sm:grid-cols-2"><Field label="Code / AWB" htmlFor="bulk-code" required><Input id="bulk-code" value={code} onChange={(event) => setCode(event.target.value)} required minLength={3} maxLength={80} className="font-mono" autoComplete="off" /></Field><Field label="Action" htmlFor="bulk-action" required><Select id="bulk-action" value={action} onChange={(event) => setAction(event.target.value)}>{ACTIONS[session.mode].map((entry) => <option key={entry} value={entry}>{titleCase(entry)}</option>)}</Select></Field></div>
-        <CameraScanner onResult={setCode} label="Scan item code" />
+        <CameraScanner onResult={submitScanned} continuous label="Start continuous camera" />
+        <p className="text-xs leading-5 text-slate-500">Camera codes are submitted automatically through this session. Immediate repeat frames and codes already submitted in this camera run are suppressed; pause/resume preserves the durable session and its retry keys.</p>
         <Field label="Authorized action payload (JSON)" htmlFor="bulk-payload" required hint={PAYLOAD_HINTS[session.mode] ?? "Controlled code, branch, session, action and idempotency fields are supplied separately."}><Textarea id="bulk-payload" value={payloadText} onChange={(event) => setPayloadText(event.target.value)} className="min-h-28 font-mono text-xs" spellCheck={false} /></Field>
-        <Button type="submit" loading={busy === "item"} disabled={!code.trim()}><ScanLine className="h-4 w-4" />Submit through existing domain service</Button>
+        <Button type="submit" loading={busy === "item"} disabled={Boolean(busy) || !code.trim()}><ScanLine className="h-4 w-4" />Submit through existing domain service</Button>
         <p className="text-xs leading-5 text-slate-500">A network retry keeps the same key. After a reload, use the item’s Retry button; its sanitized payload and key come from the durable ledger.</p>
       </form>}
 

@@ -11,6 +11,9 @@ export const positiveMoney = z.coerce.number().finite().positive().max(100_000_0
 export const signedMoney = z.coerce.number().finite().min(-100_000_000).max(100_000_000).refine(isCentAmount, centPrecision);
 export const positiveWeight = z.coerce.number().finite().positive().max(10_000);
 export const idempotencyKey = z.string().trim().min(8).max(100).regex(/^[a-zA-Z0-9:_-]+$/);
+/** Browser datetime-local values are interpreted explicitly as Asia/Kolkata, never host-local time. */
+export const dateTimeInput = z.preprocess((value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? `${value}:00+05:30` : value, z.string().datetime({ offset: true }));
+export const semanticVersion = z.string().trim().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/, "Use semantic versioning, for example 1.2.0");
 
 export const loginSchema = z.object({
   email: z.string().trim().email().max(160).transform((value) => value.toLowerCase()),
@@ -64,7 +67,10 @@ export const operationListSchema = z.object({
 }).strict();
 
 export const shipmentListSchema = z.object({
-  awb: z.string().trim().max(50).optional(), status: z.enum(SHIPMENT_STATUSES).optional(), branchId: objectId.optional(),
+  awb: z.string().trim().max(50).optional(), q: z.string().trim().max(100).optional(), status: z.enum(SHIPMENT_STATUSES).optional(), branchId: objectId.optional(),
+  customerId: objectId.optional(), paymentType: z.enum(PAYMENT_TYPES).optional(), serviceType: z.string().trim().max(50).optional(), city: z.string().trim().max(100).optional(), pinCode: z.string().regex(/^\d{6}$/).optional(),
+  pending: z.preprocess((value) => value === undefined ? undefined : value === "true" || value === true, z.boolean()).optional(),
+  ageing: z.enum(["overdue", "0-2", "3-7", "8-plus"]).optional(), format: z.enum(["json", "csv"]).default("json"),
   from: z.string().date().optional(), to: z.string().date().optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(25),
 }).strict();
 export const shipmentPatchSchema = z.object({
@@ -176,7 +182,7 @@ export const pickupRequestUpdateSchema = z.object({
 }).strict().refine((value) => value.status !== undefined || value.assignedBranchId !== undefined || value.notes !== undefined, { message: "No pickup-request change was supplied" });
 export const reportQuerySchema = z.object({
   report: z.enum(["shipment-volume", "ageing", "delivery-performance", "failed-reasons", "returns", "throughput", "rider-performance", "manifest-discrepancies", "credit-outstanding", "revenue", "price-overrides", "invoice-status", "audit"]),
-  from: z.string().date().optional(), to: z.string().date().optional(), branchId: objectId.optional(), customerId: objectId.optional(), city: z.string().trim().max(100).optional(), state: z.string().trim().max(100).optional(), serviceType: z.string().trim().max(50).optional(), routeId: objectId.optional(), riderId: objectId.optional(), format: z.enum(["json", "csv"]).default("json"),
+  from: z.string().date().optional(), to: z.string().date().optional(), branchId: objectId.optional(), customerId: objectId.optional(), city: z.string().trim().max(100).optional(), state: z.string().trim().max(100).optional(), serviceType: z.string().trim().max(50).optional(), routeId: objectId.optional(), riderId: objectId.optional(), format: z.enum(["json", "csv", "pdf"]).default("json"),
   page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(5).max(500).default(100),
 }).strict();
 
@@ -209,11 +215,13 @@ export const pincodeServiceabilitySchema = z.object({
 }).strict();
 export const deliveryAreaSchema = z.object({
   areaCode: z.string().trim().min(2).max(50).transform((v) => v.toUpperCase()), name: z.string().trim().min(2).max(160), branchId: objectId, pinCode, city: z.string().trim().min(2).max(100), state: z.string().trim().min(2).max(100),
+  zone: z.string().trim().min(2).max(100).optional(), serviceTypes: z.array(z.string().trim().min(2).max(50)).min(1).max(30).default(["standard"]),
   deliveryDays: z.coerce.number().int().min(0).max(365).default(1), codAvailable: z.boolean().default(false), pickupAvailable: z.boolean().default(false), remarks: z.string().trim().max(1000).optional(), reason: z.string().trim().min(5).max(1000),
 }).strict();
 export const employeeSchema = z.object({
   employeeCode: z.string().trim().min(2).max(50).transform((v) => v.toUpperCase()), userId: objectId.optional(), name: z.string().trim().min(2).max(120), mobile,
-  email: z.string().trim().email().max(160).optional().or(z.literal("")), designation: z.string().trim().min(2).max(100), employmentType: z.enum(["permanent", "contract", "temporary", "partner"]).default("permanent"),
+  email: z.string().trim().email().max(160).optional().or(z.literal("")), designation: z.string().trim().min(2).max(100), department: z.string().trim().min(2).max(100).optional(), employmentType: z.enum(["permanent", "contract", "temporary", "partner"]).default("permanent"),
+  address: z.string().trim().max(500).optional(), emergencyContactName: z.string().trim().max(120).optional(), emergencyContactMobile: mobile.optional(),
   branchId: objectId, regionId: objectId.optional(), joiningDate: z.string().date().optional(), exitDate: z.string().date().optional(), notes: z.string().trim().max(2000).optional(), reason: z.string().trim().min(5).max(1000),
 }).strict();
 export const ledgerEntrySchema = z.object({
@@ -230,27 +238,41 @@ export const cashBookEntrySchema = z.object({
   if (value.paymentMode !== "cash" && (!value.reference || value.reference.trim().length < 3)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["reference"], message: "A reference is required for UPI or bank entries" });
 });
 export const loadIntimationSchema = z.object({
-  manifestId: objectId.optional(), originBranchId: objectId, destinationBranchId: objectId, vehicleRegistration: z.string().trim().max(40).optional(), driverName: z.string().trim().max(120).optional(), driverPhone: mobile.optional(),
-  expectedDeparture: z.string().datetime({ offset: true }).optional(), expectedArrival: z.string().datetime({ offset: true }).optional(), notes: z.string().trim().max(2000).optional(), reason: z.string().trim().max(1000).optional(), idempotencyKey: idempotencyKey.optional(),
+  manifestId: objectId.optional(), originBranchId: objectId, destinationBranchId: objectId, vehicleRegistration: z.string().trim().max(40).optional(), vehicleType: z.string().trim().max(50).optional(),
+  transporterName: z.string().trim().max(160).optional(), lrNumber: z.string().trim().max(80).optional(), lrDate: z.string().date().optional(), sealNumber: z.string().trim().max(80).optional(), driverName: z.string().trim().max(120).optional(), driverPhone: mobile.optional(),
+  expectedDeparture: dateTimeInput.optional(), expectedArrival: dateTimeInput.optional(), notes: z.string().trim().max(2000).optional(), reason: z.string().trim().max(1000).optional(), idempotencyKey: idempotencyKey.optional(),
 }).strict().refine((value) => value.originBranchId !== value.destinationBranchId, { message: "Origin and destination must differ", path: ["destinationBranchId"] }).refine((value) => !value.expectedDeparture || !value.expectedArrival || value.expectedArrival >= value.expectedDeparture, { message: "Expected arrival cannot precede departure", path: ["expectedArrival"] });
-export const loadIntimationStatusSchema = z.object({ status: z.enum(["submitted", "acknowledged", "closed", "cancelled"]), reason: z.string().trim().min(5).max(1000), idempotencyKey }).strict();
+export const loadIntimationStatusSchema = z.object({ status: z.enum(["submitted", "acknowledged", "shared", "departed", "arrived", "closed", "cancelled"]), actualDeparture: dateTimeInput.optional(), actualArrival: dateTimeInput.optional(), reason: z.string().trim().min(5).max(1000), idempotencyKey }).strict()
+  .refine((value) => !value.actualDeparture || !value.actualArrival || value.actualArrival >= value.actualDeparture, { message: "Actual arrival cannot precede departure", path: ["actualArrival"] });
 export const householdGoodsSchema = z.object({
-  shipmentId: objectId.optional(), customerName: z.string().trim().min(2).max(120), customerMobile: mobile, originBranchId: objectId, destinationBranchId: objectId,
-  pickupDate: z.string().date().optional(), deliveryDate: z.string().date().optional(), inventory: z.array(z.object({ description: z.string().trim().min(2).max(300), quantity: z.coerce.number().int().min(1).max(10000), declaredValue: money }).strict()).min(1).max(200),
-  packingRequired: z.boolean().default(false), storageRequired: z.boolean().default(false), specialInstructions: z.string().trim().max(2000).optional(), quotedAmount: money.default(0), reason: z.string().trim().max(1000).optional(), idempotencyKey: idempotencyKey.optional(),
+  shipmentId: objectId.optional(), customerName: z.string().trim().min(2).max(120), customerMobile: mobile, customerEmail: z.string().trim().email().max(160).optional().or(z.literal("")), originBranchId: objectId, destinationBranchId: objectId,
+  pickupAddress: z.string().trim().min(5).max(500).optional(), deliveryAddress: z.string().trim().min(5).max(500).optional(), pickupDate: z.string().date().optional(), deliveryDate: z.string().date().optional(), inventory: z.array(z.object({ description: z.string().trim().min(2).max(300), quantity: z.coerce.number().int().min(1).max(10000), declaredValue: money }).strict()).min(1).max(200),
+  packingRequired: z.boolean().default(false), storageRequired: z.boolean().default(false), insuranceRequired: z.boolean().default(false), specialInstructions: z.string().trim().max(2000).optional(), quotedAmount: money.default(0), reason: z.string().trim().max(1000).optional(), idempotencyKey: idempotencyKey.optional(),
 }).strict().refine((value) => value.originBranchId !== value.destinationBranchId, { message: "Origin and destination must differ", path: ["destinationBranchId"] }).refine((value) => !value.pickupDate || !value.deliveryDate || value.deliveryDate >= value.pickupDate, { message: "Delivery date cannot precede pickup date", path: ["deliveryDate"] });
 export const householdGoodsStatusSchema = z.object({ status: z.enum(["confirmed", "in_transit", "delivered", "cancelled"]), reason: z.string().trim().min(5).max(1000), idempotencyKey }).strict();
 export const thirdPartyConsentSchema = z.object({
   shipmentId: objectId.optional(), branchId: objectId, customerName: z.string().trim().min(2).max(120), customerMobile: mobile, providerName: z.string().trim().min(2).max(160),
-  purpose: z.string().trim().min(5).max(500), scope: z.string().trim().min(5).max(1000), grantedByName: z.string().trim().min(2).max(120), grantedAt: z.string().datetime({ offset: true }), expiresAt: z.string().datetime({ offset: true }).optional(), reason: z.string().trim().max(1000).optional(), idempotencyKey: idempotencyKey.optional(),
-}).strict().refine((value) => !value.expiresAt || value.expiresAt > value.grantedAt, { message: "Expiry must be after consent grant", path: ["expiresAt"] });
-export const consentRevokeSchema = z.object({ reason: z.string().trim().min(5).max(1000) }).strict();
+  purpose: z.string().trim().min(5).max(500), scope: z.string().trim().min(5).max(1000), status: z.enum(["draft", "active"]).default("active"),
+  grantedByName: z.string().trim().min(2).max(120).optional(), grantedAt: dateTimeInput.optional(), expiresAt: dateTimeInput.optional(), witnessName: z.string().trim().max(120).optional(), witnessMobile: mobile.optional(), relationshipToCustomer: z.string().trim().max(120).optional(),
+  reason: z.string().trim().max(1000).optional(), idempotencyKey: idempotencyKey.optional(),
+}).strict().superRefine((value, context) => {
+  if (value.status === "active" && !value.grantedByName) context.addIssue({ code: z.ZodIssueCode.custom, path: ["grantedByName"], message: "Granter name is required for active consent" });
+  if (value.status === "active" && !value.grantedAt) context.addIssue({ code: z.ZodIssueCode.custom, path: ["grantedAt"], message: "Grant time is required for active consent" });
+  if (value.expiresAt && value.grantedAt && value.expiresAt <= value.grantedAt) context.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAt"], message: "Expiry must be after consent grant" });
+  if (value.expiresAt && !value.grantedAt) context.addIssue({ code: z.ZodIssueCode.custom, path: ["grantedAt"], message: "Grant time is required when expiry is set" });
+});
+export const consentActivationSchema = z.object({ grantedByName: z.string().trim().min(2).max(120), grantedAt: dateTimeInput, expiresAt: dateTimeInput.optional(), reason: z.string().trim().min(5).max(1000), idempotencyKey }).strict()
+  .refine((value) => !value.expiresAt || value.expiresAt > value.grantedAt, { message: "Expiry must be after consent grant", path: ["expiresAt"] });
+export const consentRevokeSchema = z.object({ reason: z.string().trim().min(5).max(1000), idempotencyKey }).strict();
 export const ewayBillSchema = z.object({
   ewayBillNumber: z.string().trim().min(8).max(30).regex(/^[a-zA-Z0-9-]+$/).transform((v) => v.toUpperCase()), shipmentId: objectId.optional(), invoiceId: objectId.optional(), branchId: objectId,
-  documentNumber: z.string().trim().max(100).optional(), validFrom: z.string().date(), validUntil: z.string().date(), transporterName: z.string().trim().max(160).optional(), vehicleNumber: z.string().trim().max(40).optional(),
+  documentNumber: z.string().trim().max(100).optional(), documentType: z.string().trim().max(80).optional(), validFrom: z.string().date(), validUntil: z.string().date(), transporterName: z.string().trim().max(160).optional(), transporterId: z.string().trim().max(80).optional(), vehicleNumber: z.string().trim().max(40).optional(),
+  transportMode: z.enum(["road", "rail", "air", "ship"]).optional(), consignorGstin: z.string().trim().regex(/^[0-9a-zA-Z]{15}$/, "GSTIN must contain 15 letters/numbers").transform((value) => value.toUpperCase()).optional(), consigneeGstin: z.string().trim().regex(/^[0-9a-zA-Z]{15}$/, "GSTIN must contain 15 letters/numbers").transform((value) => value.toUpperCase()).optional(),
+  placeOfDispatch: z.string().trim().max(160).optional(), placeOfDelivery: z.string().trim().max(160).optional(), status: z.enum(["active", "generated"]).default("active"),
   distanceKm: z.coerce.number().min(0).max(100000).optional(), declaredValue: money.optional(), notes: z.string().trim().max(2000).optional(), idempotencyKey: idempotencyKey.optional(),
 }).strict().refine((value) => value.validUntil >= value.validFrom, { message: "Expiry cannot precede the valid-from date", path: ["validUntil"] });
 export const ewayBillStatusSchema = z.object({ status: z.enum(["cancelled"]), reason: z.string().trim().min(5).max(1000) }).strict();
+export const ewayBillTransitionSchema = z.object({ status: z.enum(["generated", "active", "in_transit", "delivered", "cancelled"]), reason: z.string().trim().min(5).max(1000), idempotencyKey }).strict();
 export const documentAttachmentSchema = z.object({
   entityType: z.string().trim().min(2).max(80), entityId: objectId, branchId: objectId.optional(), kind: z.enum(["document", "pod", "signature", "photo", "consent", "other"]),
   originalName: z.string().trim().min(1).max(240), mimeType: z.string().trim().regex(/^(image\/(jpeg|png|webp)|application\/pdf)$/, "Only JPEG, PNG, WebP or PDF files are accepted"), sizeBytes: z.coerce.number().int().min(1).max(25_000_000), storageKey: z.string().trim().max(500).optional(), sha256: z.string().trim().regex(/^[a-f\d]{64}$/i).optional(),
@@ -262,10 +284,17 @@ export const scanBulkItemSchema = z.object({ sessionId: objectId, code: z.string
 export const scanReceiptFinalizeSchema = z.object({ manifestId: objectId, damagedAwbs: z.array(z.string().trim().min(3).max(80)).max(100000).default([]), notes: z.string().trim().max(2000).optional(), idempotencyKey }).strict();
 export const scanItemRemoveSchema = z.object({ reason: z.string().trim().min(5).max(1000) }).strict();
 export const appReleaseSchema = z.object({
-  version: z.string().trim().regex(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/, "Use semantic versioning, for example 1.2.0"), buildNumber: z.coerce.number().int().min(1).max(1000000000), channel: z.enum(["stable", "beta"]).default("stable"),
-  minimumVersion: z.string().trim().regex(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/), releaseNotes: z.string().trim().min(5).max(5000), downloadUrl: z.string().trim().url().max(500).optional().or(z.literal("")),
-  active: z.boolean().default(true), forced: z.boolean().default(false), rolloutPercentage: z.coerce.number().min(0).max(100).default(100), publishedAt: z.string().datetime({ offset: true }).optional(), reason: z.string().trim().min(5).max(1000),
+  version: semanticVersion, buildNumber: z.coerce.number().int().min(1).max(1000000000), channel: z.enum(["stable", "beta"]).default("stable"),
+  minimumVersion: semanticVersion, releaseNotes: z.string().trim().min(5).max(5000), downloadUrl: z.string().trim().url().max(500).refine((value) => new URL(value).protocol === "https:", "Download URL must use HTTPS").optional().or(z.literal("")),
+  active: z.boolean().default(true), forced: z.boolean().default(false), rolloutPercentage: z.coerce.number().int().min(0).max(100).default(100), publishedAt: dateTimeInput.optional(), reason: z.string().trim().min(5).max(1000), idempotencyKey: idempotencyKey.optional(),
 }).strict();
+export const appReleaseStatusSchema = z.object({ status: z.enum(["active", "inactive"]), reason: z.string().trim().min(5).max(1000) }).strict();
+export const appVersionQuerySchema = z.object({
+  currentVersion: semanticVersion, buildNumber: z.coerce.number().int().min(1).max(1000000000).optional(),
+  channel: z.enum(["stable", "beta"]).default("stable"), rolloutId: z.string().trim().min(8).max(80).regex(/^[a-zA-Z0-9:_-]+$/).optional(),
+}).strict();
+
+export const drsBlankSchema = z.object({ branchId: objectId, date: z.string().date().optional(), rows: z.coerce.number().int().min(1).max(100).default(25) }).strict();
 
 export const activeLocationSchema = z.object({ branchId: objectId.nullable() }).strict();
 export const notificationListSchema = z.object({
@@ -282,6 +311,8 @@ export const adminListSchema = z.object({
   limit: z.coerce.number().int().min(5).max(100).default(25),
 }).strict();
 
+export const ledgerListSchema = adminListSchema.extend({ format: z.enum(["json", "csv", "pdf"]).default("json") }).strict();
+
 export const ewayBillListSchema = adminListSchema.extend({
-  format: z.enum(["json", "csv"]).default("json"), from: z.string().date().optional(), to: z.string().date().optional(),
+  format: z.enum(["json", "csv", "pdf"]).default("json"), from: z.string().date().optional(), to: z.string().date().optional(),
 }).strict();
