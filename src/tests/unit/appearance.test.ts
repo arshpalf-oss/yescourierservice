@@ -9,10 +9,16 @@ describe("appearance preferences", () => {
   });
 
   it("retains supported choices and ignores invalid values", () => {
-    expect(parseAppearancePreferences(JSON.stringify({ accent: "blue", density: "compact", motion: false, sound: true, volume: 0.6 }))).toEqual({
-      accent: "blue", density: "compact", motion: false, sound: true, volume: 0.6,
+    expect(parseAppearancePreferences(JSON.stringify({ accent: "blue", density: "compact", headerTheme: "light", navigationSort: "alpha", navigationCollapsed: true, motion: false, sound: true, volume: 0.6 }))).toEqual({
+      accent: "blue", density: "compact", headerTheme: "light", navigationSort: "alpha", navigationCollapsed: true, motion: false, sound: true, volume: 0.6,
     });
-    expect(parseAppearancePreferences(JSON.stringify({ accent: "green", density: "dense", motion: "yes", sound: 1, volume: "loud" }))).toEqual(DEFAULT_APPEARANCE);
+    expect(parseAppearancePreferences(JSON.stringify({ accent: "green", density: "dense", headerTheme: "blue", navigationSort: "random", navigationCollapsed: "yes", motion: "yes", sound: 1, volume: "loud" }))).toEqual(DEFAULT_APPEARANCE);
+  });
+
+  it("keeps older saved settings compatible with the new shell preferences", () => {
+    expect(parseAppearancePreferences(JSON.stringify({ accent: "blue" }))).toMatchObject({
+      accent: "blue", headerTheme: "dark", navigationSort: "workflow", navigationCollapsed: false,
+    });
   });
 
   it("clamps and rounds volume to a finite percentage", () => {

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { safeInternalPath } from "@/lib/navigation";
+import { safeInternalPath, sortNavigationItems } from "@/lib/navigation";
+
+describe("navigation sorting", () => {
+  it("sorts case-insensitively with stable ties and preserves workflow order without mutation", () => {
+    const items = [{ id: 1, label: "beta" }, { id: 2, label: "Alpha" }, { id: 3, label: "alpha" }, { id: 4, label: "Gamma" }];
+    expect(sortNavigationItems(items, "alpha").map((item) => item.id)).toEqual([2, 3, 1, 4]);
+    expect(sortNavigationItems(items, "workflow")).toEqual(items);
+    expect(sortNavigationItems(items, "workflow")).not.toBe(items);
+    expect(items.map((item) => item.id)).toEqual([1, 2, 3, 4]);
+  });
+});
 
 describe("safeInternalPath", () => {
   const origin = "https://yescourierservice.in";

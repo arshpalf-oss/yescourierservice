@@ -10,9 +10,9 @@ No root `.env` or `.env.local` is present. No credentials were requested, create
 
 | Check | Result | Meaning |
 |---|---|---|
-| TypeScript (`npx tsc --noEmit --incremental false`) | Passed | Static types are valid, including strict indexed-access checks. |
+| TypeScript (`npm run typecheck`) | Passed | Static types are valid, including strict indexed-access checks. |
 | ESLint (`npm run lint`) | Passed | No lint errors or warnings. |
-| Unit tests (`npm test`) | 32 files / 133 tests passed | Domain and contract regressions covered by mocks passed. |
+| Unit tests (`npm test`) | 32 files / 135 tests passed | Domain and contract regressions covered by mocks passed. |
 | Production build (`npm run build`) | Passed; 62 pages | Next.js compiled and generated the application routes. |
 | Whitespace validation (`git diff --check`) | Passed | No whitespace errors in the tracked diff. |
 | Production server startup | Ready on `0.0.0.0:3000` | The built server can start without a database connection. |

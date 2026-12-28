@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export function PageHeading({ eyebrow, title, description, actions }: { eyebrow: string; title: string; description: string; actions?: React.ReactNode }) {
-  return <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.16em] text-accent-600">{eyebrow}</p><h1 className="admin-title mt-1 [text-wrap:balance]">{title}</h1><p className="admin-subtitle max-w-3xl">{description}</p></div>{actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}</div>;
+  return <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between"><div className="min-w-0"><p className="text-xs font-black uppercase tracking-[.16em] text-accent-600">{eyebrow}</p><h1 className="admin-title mt-1 [text-wrap:balance]">{title}</h1><p className="admin-subtitle max-w-3xl">{description}</p></div>{actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}</div>;
 }
 
 export function FilterForm({ action, query, status, statuses, placeholder = "Search", extra }: { action: string; query?: string; status?: string; statuses?: string[]; placeholder?: string; extra?: React.ReactNode }) {

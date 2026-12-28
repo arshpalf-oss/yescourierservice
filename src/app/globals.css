@@ -14,8 +14,33 @@
   --accent-900: 127 29 29;
   --accent-950: 69 10 10;
   --control-height: 2.75rem;
+  /* 4rem top bar + 3.75rem location row; shared with the fixed sidebar. */
+  --admin-header-height: 7.75rem;
+  --admin-header-bg: #020617;
+  --admin-header-fg: #ffffff;
+  --admin-header-border: #1e293b;
+  --admin-header-muted: #94a3b8;
+  --admin-header-hover: #1e293b;
+  --admin-header-search-bg: #0f172a;
+  --admin-header-search-fg: #94a3b8;
+  --admin-header-search-border: #334155;
+  --admin-header-control-border: #475569;
+  --admin-header-shadow: 0 10px 15px -3px rgb(2 6 23 / 0.18);
   --page-padding: 1rem;
   --table-cell-y: 0.75rem;
+}
+
+html[data-header-theme="light"] {
+  --admin-header-bg: #ffffff;
+  --admin-header-fg: #151d3f;
+  --admin-header-border: #e2e8f0;
+  --admin-header-muted: #64748b;
+  --admin-header-hover: #f1f5f9;
+  --admin-header-search-bg: #f8fafc;
+  --admin-header-search-fg: #64748b;
+  --admin-header-search-border: #cbd5e1;
+  --admin-header-control-border: #cbd5e1;
+  --admin-header-shadow: 0 1px 3px rgb(21 29 63 / 0.08);
 }
 
 html[data-accent="blue"] {
@@ -58,6 +83,13 @@ input, select, textarea { @apply focus:outline-none focus:ring-2 focus:ring-acce
     transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
   }
   .interactive-card { @apply transition-all duration-200 ease-fluent hover:-translate-y-0.5 hover:border-accent-200 hover:shadow-soft; }
+  .admin-header { background-color: var(--admin-header-bg); color: var(--admin-header-fg); border-color: var(--admin-header-border); box-shadow: var(--admin-header-shadow); }
+  .admin-header-border { border-color: var(--admin-header-border); }
+  .admin-header-muted { color: var(--admin-header-muted); }
+  .admin-header-hover:hover { background-color: var(--admin-header-hover); color: var(--admin-header-fg); }
+  .admin-header-search { background-color: var(--admin-header-search-bg); color: var(--admin-header-search-fg); border-color: var(--admin-header-search-border); }
+  .admin-header-search:hover { border-color: var(--admin-header-muted); }
+  .admin-header-kbd, .admin-header-user { border-color: var(--admin-header-control-border); }
   .admin-title { @apply text-2xl font-bold tracking-tight text-ink sm:text-3xl; }
   .admin-subtitle { @apply mt-1 text-sm leading-6 text-slate-500; }
   .admin-main { padding: var(--page-padding); }
