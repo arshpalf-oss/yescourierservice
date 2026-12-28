@@ -11,15 +11,15 @@ import { formatMoney, titleCase } from "@/lib/utils";
 
 interface ShipmentOption {
   _id: string; awbNumber: string; currentStatus: string; receiverCity: string;
-  deliveryAttemptCount: number; paymentType: string; codAmount: number;
+  deliveryAttemptCount: number; paymentType?: string; codAmount?: number;
 }
 interface RunItem { _id: string; shipmentId: string; awbNumber: string; status: string }
 interface Props {
   id: string; status: string; canManage: boolean; canHandover: boolean; canOverride: boolean;
-  items: RunItem[]; eligibleShipments: ShipmentOption[];
+  items: RunItem[]; eligibleShipments: ShipmentOption[]; canViewFinance: boolean;
 }
 
-export function DeliveryRunActions({ id, status, canManage, canHandover, canOverride, items, eligibleShipments }: Props) {
+export function DeliveryRunActions({ id, status, canManage, canHandover, canOverride, items, eligibleShipments, canViewFinance }: Props) {
   const [assigned, setAssigned] = useState<string[]>([]);
   const [handover, setHandover] = useState<string[]>([]);
   const [overrideReason, setOverrideReason] = useState("");
@@ -69,7 +69,7 @@ export function DeliveryRunActions({ id, status, canManage, canHandover, canOver
           <div className="max-h-72 space-y-2 overflow-y-auto">
             {eligibleShipments.map((shipment) => <label key={shipment._id} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs hover:border-brand-400 has-checked:border-brand-500 has-checked:bg-brand-50/50">
               <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={assigned.includes(shipment._id)} onChange={(event) => toggle(setAssigned, shipment._id, event.target.checked)} />
-              <span><span className="block font-mono font-black">{shipment.awbNumber}</span><span className="mt-1 block text-slate-500">{shipment.receiverCity} · {titleCase(shipment.currentStatus)} · {shipment.deliveryAttemptCount} attempts{shipment.paymentType === "cod" ? ` · COD ${formatMoney(shipment.codAmount)}` : ""}</span></span>
+              <span><span className="block font-mono font-black">{shipment.awbNumber}</span><span className="mt-1 block text-slate-500">{shipment.receiverCity} · {titleCase(shipment.currentStatus)} · {shipment.deliveryAttemptCount} attempts{canViewFinance && shipment.paymentType === "cod" ? ` · COD ${formatMoney(shipment.codAmount)}` : ""}</span></span>
             </label>)}
           </div>
           {canOverride && <Field label="Rule override reason (when required)" htmlFor="assignment-override"><Textarea id="assignment-override" value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} minLength={5} /></Field>}

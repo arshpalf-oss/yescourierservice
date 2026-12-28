@@ -2,151 +2,125 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import {
-  BarChart3, BookOpenCheck, Boxes, Building2, ChevronDown, CircleDollarSign,
-  ClipboardList, FileText, LayoutDashboard, LoaderCircle, LogOut, Menu,
-  PackageSearch, Route, ScanLine, Settings, ShieldCheck, Truck, Users, X,
-} from "lucide-react";
-import type { ActorContext } from "@/types/domain";
-import { ROLE_LABELS } from "@/types/domain";
-import { hasPermission, PERMISSIONS } from "@/lib/permissions";
-import { cn, initials } from "@/lib/utils";
-import { Logo } from "@/components/shared/logo";
-import { apiRequest, errorMessage } from "@/components/shared/api-client";
-import { LocationSwitcher, type LocationOption } from "@/components/admin/location-switcher";
-import { NotificationCenter } from "@/components/admin/notification-center";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, Boxes, ChevronDown, ClipboardList, FileText, Gauge, LogOut, MapPin, Menu, PackageSearch, Plus, RefreshCw, Route, ScanLine, Search, Settings, Truck, Users, WalletCards, X } from "lucide-react";
 import { PwaStatus } from "@/components/shared/pwa-status";
+import { apiRequest, errorMessage } from "@/components/shared/api-client";
+import { LocationSwitcher, type LocationOption } from "./location-switcher";
+import type { ActorContext } from "@/types/domain";
 
-const groups = [
-  { label: "Overview", items: [{ href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: PERMISSIONS.dashboard }] },
-  { label: "Operations", items: [
-    { href: "/admin/bookings", label: "Bookings", icon: BookOpenCheck, permission: PERMISSIONS.bookingCreate },
-    { href: "/admin/bookings/new", label: "New booking", icon: ClipboardList, permission: PERMISSIONS.bookingCreate },
-    { href: "/admin/shipments", label: "Shipments", icon: PackageSearch, permission: PERMISSIONS.shipmentView },
-    { href: "/admin/scan", label: "Scan workbench", icon: ScanLine, permission: PERMISSIONS.scanShipment },
-    { href: "/admin/bags", label: "Bags & containers", icon: Boxes, permission: PERMISSIONS.bagView },
-    { href: "/admin/manifests", label: "Manifests", icon: ClipboardList, permission: PERMISSIONS.manifestView },
-    { href: "/admin/dispatch", label: "Dispatch center", icon: Truck, permission: PERMISSIONS.manifestDispatch },
-    { href: "/admin/delivery", label: "Delivery runs", icon: Route, permission: PERMISSIONS.deliveryView },
-    { href: "/admin/returns", label: "Returns", icon: Route, permission: PERMISSIONS.returnManage },
-    { href: "/admin/exceptions", label: "Exceptions", icon: ShieldCheck, permission: PERMISSIONS.exceptionView },
-  ] },
-  { label: "Network & customers", items: [
-    { href: "/admin/branches", label: "Branches", icon: Building2, permission: PERMISSIONS.networkView },
-    { href: "/admin/hubs", label: "Hubs", icon: Building2, permission: PERMISSIONS.networkView },
-    { href: "/admin/routes", label: "Routes & regions", icon: Route, permission: PERMISSIONS.networkView },
-    { href: "/admin/customers", label: "Customers", icon: Users, permission: PERMISSIONS.customerView },
-    { href: "/admin/credit-cod", label: "Credit, COD & cash", icon: CircleDollarSign, permission: PERMISSIONS.financeView },
-    { href: "/admin/invoices", label: "Invoices", icon: FileText, permission: PERMISSIONS.financeView },
-  ] },
-  { label: "Insights", items: [
-    { href: "/admin/reports", label: "Reports & CSV", icon: BarChart3, permission: PERMISSIONS.reportsView },
-    { href: "/admin/audit-log", label: "Audit history", icon: FileText, permission: PERMISSIONS.auditView },
-  ] },
-  { label: "Administration", items: [
-    { href: "/admin/users", label: "Users", icon: Users, permission: PERMISSIONS.userManage },
-    { href: "/admin/roles", label: "Roles & permissions", icon: ShieldCheck, permission: PERMISSIONS.roleManage },
-    { href: "/admin/rate-cards", label: "Rate cards", permission: PERMISSIONS.rateCardManage, icon: CircleDollarSign },
-    { href: "/admin/pickup-requests", label: "Pickup requests", icon: ClipboardList, permission: PERMISSIONS.pickupManage },
-    { href: "/admin/website-content", label: "Website content", icon: FileText, permission: PERMISSIONS.contentManage },
-    { href: "/admin/settings", label: "Settings", icon: Settings, permission: PERMISSIONS.settingsManage },
-  ] },
+export type SessionUser = Pick<ActorContext, "name" | "email" | "role" | "permissions">;
+
+export const OPERATIONS_LINKS = [
+  { href: "/admin/dashboard", label: "Dashboard", icon: Gauge, permission: "dashboard.view" },
+  { href: "/admin/bookings", label: "Booking dashboard & search", icon: Plus, permission: "shipment.view" },
+  { href: "/admin/pending-consignments", label: "Pending consignments", icon: ClipboardList, permission: "shipment.view" },
+  { href: "/admin/shipments", label: "Shipment register", icon: PackageSearch, permission: "shipment.view" },
+  { href: "/admin/scan", label: "Bulk scanning", icon: ScanLine, permission: "scan.bulk" },
+  { href: "/admin/bags", label: "Bags & containers", icon: Boxes, permission: "bag.view" },
+  { href: "/admin/manifests", label: "Manifests", icon: FileText, permission: "manifest.view" },
+  { href: "/admin/dispatch", label: "Dispatch center", icon: Truck, permission: "manifest.view" },
+  { href: "/admin/delivery", label: "Delivery runs", icon: Truck, permission: "delivery.view" },
+  { href: "/admin/drs", label: "Blank & populated DRS", icon: FileText, permission: "delivery.view" },
+  { href: "/admin/returns", label: "Returns", icon: Route, permission: "return.manage" },
+  { href: "/admin/exceptions", label: "Exceptions", icon: ClipboardList, permission: "exception.view" },
+  { href: "/admin/pickup-requests", label: "Pickup requests", icon: ClipboardList, permission: "pickup.manage" },
+  { href: "/admin/delivery-areas", label: "Delivery areas", icon: MapPin, permission: "master.view" },
+  { href: "/admin/employees", label: "Employees", icon: Users, permission: "master.view" },
+  { href: "/admin/customers", label: "Customers", icon: Users, permission: "customer.view" },
+  { href: "/admin/ledger", label: "Customer ledger", icon: WalletCards, permission: "ledger.view" },
+  { href: "/admin/accounting", label: "Accounting", icon: WalletCards, permission: "finance.view" },
+  { href: "/admin/credit-cod", label: "Credit & COD", icon: WalletCards, permission: "finance.view" },
+  { href: "/admin/invoices", label: "Invoices", icon: FileText, permission: "finance.view" },
+  { href: "/admin/load-intimation", label: "Load intimation", icon: Truck, permission: "load_intimation.view" },
+  { href: "/admin/household-goods", label: "Household goods", icon: Boxes, permission: "household_goods.view" },
+  { href: "/admin/consents", label: "Third-party consent", icon: ClipboardList, permission: "consent.view" },
+  { href: "/admin/eway-bills", label: "E-Way Bills", icon: FileText, permission: "eway_bill.view" },
+  { href: "/admin/reports", label: "Reports & exports", icon: FileText, permission: "reports.view" },
+  { href: "/admin/branches", label: "Branches", icon: MapPin, permission: "network.view" },
+  { href: "/admin/hubs", label: "Hubs", icon: MapPin, permission: "network.view" },
+  { href: "/admin/routes", label: "Routes & regions", icon: Route, permission: "network.view" },
+  { href: "/admin/rate-cards", label: "Rate cards", icon: WalletCards, permission: "rate_card.manage" },
+  { href: "/admin/users", label: "User accounts", icon: Users, permission: "user.manage" },
+  { href: "/admin/roles", label: "Roles & permissions", icon: Users, permission: "role.manage" },
+  { href: "/admin/app-releases", label: "App versions", icon: RefreshCw, permission: "release.manage" },
+  { href: "/admin/notifications", label: "Notifications", icon: Bell, permission: "notifications.view" },
+  { href: "/admin/audit-log", label: "Audit history", icon: ClipboardList, permission: "audit.view" },
+  { href: "/admin/settings", label: "Settings", icon: Settings, permission: "settings.manage" },
+  { href: "/admin/website-content", label: "Website content", icon: FileText, permission: "content.manage" },
 ];
+const allowed = (user: SessionUser | null, permission: string) => !!user && (user.permissions.includes("*") || user.permissions.includes(permission));
 
 export function AdminShell({ actor, branches, activeBranch, children }: { actor: ActorContext; branches: LocationOption[]; activeBranch: LocationOption | null; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [userOpen, setUserOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [confirmLogout, setConfirmLogout] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
-  const userMenuRef = useRef<HTMLDivElement>(null);
-  const pathname = usePathname();
-  const router = useRouter();
+  const user: SessionUser = actor;
+  const pathname = usePathname(); const router = useRouter();
+  const [menu, setMenu] = useState(false); const [search, setSearch] = useState(false);
+  const [notificationCount, setNotificationCount] = useState(0);
+  const links = useMemo(() => OPERATIONS_LINKS.filter((link) => allowed(user, link.permission)), [user]);
+  const refreshNotifications = useCallback(async () => {
+    try { const result = await apiRequest<{ unreadCount: number }>("/api/v1/notifications?read=unread&limit=1"); setNotificationCount(result.unreadCount); } catch { /* the bell still opens the durable inbox */ }
+  }, []);
+  useEffect(() => { void refreshNotifications(); const timer = window.setInterval(refreshNotifications, 30000); return () => window.clearInterval(timer); }, [refreshNotifications]);
+  useEffect(() => { setMenu(false); setSearch(false); }, [pathname]);
+  useEffect(() => { const key = (event: KeyboardEvent) => { const target = event.target as HTMLElement | null; if (event.key === "/" && !search && target?.tagName !== "INPUT" && target?.tagName !== "TEXTAREA") { event.preventDefault(); setSearch(true); } }; window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key); }, [search]);
+  async function logout() { try { await apiRequest("/api/v1/auth/logout", { method: "POST", body: "{}" }); } finally { router.replace("/login"); router.refresh(); } }
+  return <div className="min-h-screen bg-slate-100 text-slate-900">
+    <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[80] focus:bg-white focus:p-3">Skip to content</a>
+    <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950 text-white shadow-lg">
+      <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-3 px-4 lg:px-6">
+        <button className="rounded-lg p-2 hover:bg-slate-800 lg:hidden" onClick={() => setMenu(!menu)} aria-label="Open navigation" aria-expanded={menu}><Menu size={22} /></button>
+        <Link href="/admin" className="flex min-w-0 items-center gap-2 font-bold"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-orange-500"><Truck size={21} /></span><span className="hidden sm:inline">Yes Courier<span className="block text-[10px] font-medium tracking-widest text-slate-400">OPERATIONS</span></span></Link>
+        <button onClick={() => setSearch(true)} className="ml-auto flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 text-left text-sm text-slate-400 hover:border-slate-500 sm:max-w-md" aria-label="Search AWB, tracking ID, branch or PIN"><Search size={17} /><span className="truncate">Search AWB, branch or PIN…</span><kbd className="ml-auto hidden rounded border border-slate-600 px-1.5 text-[10px] md:inline">/</kbd></button>
+        <Link href="/admin/scan" className="hidden h-10 items-center gap-2 rounded-lg bg-orange-500 px-3 text-sm font-semibold hover:bg-orange-400 md:flex"><ScanLine size={17} /> Scan</Link>
+        <Link href="/admin/notifications" onClick={() => void refreshNotifications()} className="relative rounded-lg p-2.5 hover:bg-slate-800" aria-label={`Notifications${notificationCount ? `, ${notificationCount} unread` : ""}`}><Bell size={20} />{notificationCount > 0 && <span className="absolute right-0 top-0 rounded-full bg-orange-500 px-1.5 text-[10px] font-bold">{notificationCount > 99 ? "99+" : notificationCount}</span>}</Link>
+        <div className="hidden items-center gap-2 border-l border-slate-700 pl-3 lg:flex"><div className="max-w-36 truncate text-right"><p className="truncate text-sm font-medium">{user.name}</p><p className="truncate text-xs capitalize text-slate-400">{user.role.replaceAll("_", " ")}</p></div><button onClick={logout} className="rounded-lg p-2 text-slate-300 hover:bg-slate-800 hover:text-white" aria-label="Log out"><LogOut size={18} /></button></div>
+      </div>
+      <div className="border-t border-slate-800 px-4 py-2 lg:px-6"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
+    </header>
 
-  useEffect(() => { setOpen(false); setUserOpen(false); setConfirmLogout(false); setLogoutError(""); }, [pathname]);
-  useEffect(() => {
-    if (!open && !userOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setOpen(false); setUserOpen(false); }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (userOpen && event.target instanceof Node && !userMenuRef.current?.contains(event.target)) setUserOpen(false);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); document.removeEventListener("pointerdown", onPointerDown); };
-  }, [open, userOpen]);
-
-  async function logout() {
-    if (loggingOut) return;
-    setLoggingOut(true); setLogoutError("");
-    try {
-      await apiRequest("/api/v1/auth/logout", { method: "POST", body: JSON.stringify({}) });
-      router.replace("/admin/login"); router.refresh();
-    } catch (cause) { setLogoutError(errorMessage(cause)); setLoggingOut(false); }
-  }
-
-  const visibleItems = groups.flatMap((group) => group.items.filter((item) => hasPermission(actor, item.permission)));
-  const activeHref = visibleItems
-    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
-
-  const navigation = <nav className="flex-1 space-y-5 overflow-y-auto px-4 py-5" aria-label="Admin navigation">{groups.map((group) => {
-    const items = group.items.filter((item) => hasPermission(actor, item.permission));
-    if (!items.length) return null;
-    return <div key={group.label}>
-      <p className="px-3 text-[10px] font-black uppercase tracking-[.16em] text-slate-400">{group.label}</p>
-      <div className="mt-2 space-y-1">{items.map((item) => {
-        const active = item.href === activeHref;
-        return <Link
-          onClick={() => setOpen(false)}
-          key={item.href}
-          href={item.href}
-          aria-current={active ? "page" : undefined}
-          className={cn("relative flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ease-fluent", active ? "bg-accent-50 text-accent-800 shadow-sm" : "text-slate-600 hover:translate-x-0.5 hover:bg-slate-100 hover:text-ink")}
-        >
-          {active && <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-accent-600" aria-hidden="true" />}
-          <item.icon className={cn("h-4 w-4 shrink-0 transition-colors", active ? "text-accent-600" : "text-slate-400")} />
-          <span>{item.label}</span>
-        </Link>;
-      })}</div>
-    </div>;
-  })}</nav>;
-
-  return <div className="min-h-screen bg-canvas">
-    {open && <button className="fixed inset-0 z-40 animate-fade-in bg-ink/45 backdrop-blur-sm lg:hidden" aria-label="Close navigation overlay" onClick={() => setOpen(false)} />}
-    <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-slate-200 bg-white transition-transform duration-300 ease-fluent lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full")}>
-      <div className="flex h-20 items-center justify-between border-b px-5"><Logo href="/admin/dashboard" /><button className="rounded-lg p-2 transition-colors hover:bg-slate-100 lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation"><X className="h-5 w-5" /></button></div>
-      {navigation}
-      <div className="border-t bg-slate-50 p-4 text-xs leading-5 text-slate-500"><p className="flex items-center gap-2 font-bold text-ink"><span className="h-2 w-2 rounded-full bg-accent-500" />YCS Operations</p><p className="mt-1">Secure cookie session · All actions audited</p><div className="mt-2"><PwaStatus compact /></div></div>
+    {menu && <button className="fixed inset-0 z-40 bg-slate-950/60 lg:hidden" onClick={() => setMenu(false)} aria-label="Close navigation overlay" />}
+    <aside className={`fixed bottom-0 left-0 top-[105px] z-50 w-72 overflow-y-auto border-r border-slate-200 bg-white p-4 transition-transform lg:translate-x-0 ${menu ? "translate-x-0" : "-translate-x-full"}`}>
+      <div className="mb-3 flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Operations menu</p><button className="p-1 lg:hidden" onClick={() => setMenu(false)} aria-label="Close navigation"><X size={18} /></button></div>
+      <nav aria-label="Admin navigation" className="space-y-1">{links.map(({ href, label, icon: Icon }) => { const active = href === "/admin" ? pathname === href : pathname.startsWith(href); return <Link key={href} href={href} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${active ? "bg-orange-50 text-orange-700" : "text-slate-600 hover:bg-slate-100"}`}><Icon size={18} />{label}{active && <span className="ml-auto h-2 w-2 rounded-full bg-orange-500" />}</Link>; })}</nav>
+      <div className="mt-5 border-t pt-4"><PwaStatus /></div>
+      <button onClick={logout} className="mt-4 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100 lg:hidden"><LogOut size={18} /> Log out</button>
     </aside>
-    <div className="lg:pl-72">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
-        <div className="flex min-h-20 items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3"><button className="rounded-xl border p-2.5 transition-colors hover:bg-slate-50 lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open}><Menu className="h-5 w-5" /></button><div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-400">Yes Courier Service</p><p className="mt-0.5 hidden text-sm font-bold text-ink sm:block">Operations control center</p></div></div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hidden xl:block"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
-            <NotificationCenter />
-            <div className="relative" ref={userMenuRef}>
-              <button onClick={() => { setUserOpen(!userOpen); setConfirmLogout(false); }} className="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-slate-100" aria-expanded={userOpen} aria-haspopup="true" aria-label="Open user menu">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-700 to-ink text-sm font-bold text-white">{initials(actor.name)}</span>
-                <span className="hidden text-left sm:block"><span className="block max-w-36 truncate text-sm font-bold">{actor.name}</span><span className="block text-[11px] text-slate-500">{ROLE_LABELS[actor.role]}</span></span>
-                <ChevronDown className={cn("h-4 w-4 text-slate-400 transition-transform duration-200", userOpen && "rotate-180")} />
-              </button>
-              {userOpen && <div className="absolute right-0 top-full mt-2 w-72 animate-popover rounded-2xl border bg-white p-3 shadow-soft">
-                <p className="truncate px-2 text-sm font-bold">{actor.name}</p><p className="truncate px-2 text-xs text-slate-500">{actor.email}</p><p className="mx-2 my-3 border-t" />
-                <div className="xl:hidden"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
-                <div className="mt-3"><PwaStatus /></div>
-                {!confirmLogout ? <button onClick={() => setConfirmLogout(true)} className="mt-3 flex min-h-10 w-full items-center gap-2 rounded-xl px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50"><LogOut className="h-4 w-4" />Sign out securely</button> : <div className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3"><p className="text-xs font-bold leading-5 text-red-900">Confirm sign out of this browser session?</p><div className="mt-3 flex gap-2"><button onClick={() => void logout()} disabled={loggingOut} className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-red-700 px-3 text-xs font-bold text-white disabled:opacity-60">{loggingOut && <LoaderCircle className="h-4 w-4 animate-spin" />}Yes, sign out</button><button onClick={() => setConfirmLogout(false)} className="min-h-10 rounded-lg border bg-white px-3 text-xs font-bold">Cancel</button></div></div>}
-                {logoutError && <p role="alert" className="mt-2 text-xs leading-5 text-red-700">{logoutError}</p>}
-              </div>}
-            </div>
-          </div>
-        </div>
-        <div className="pb-3 xl:hidden"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
-      </header>
-      <main className="admin-main pb-24">{children}</main>
+    <main id="main-content" className="mx-auto max-w-[1600px] px-4 pb-28 pt-5 sm:px-6 lg:ml-72 lg:pb-8 lg:pt-6">{children}</main>
+    <nav aria-label="Mobile quick access" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,.08)] backdrop-blur lg:hidden">
+      <QuickLink href="/admin/dashboard" label="Home" icon={Gauge} active={pathname === "/admin/dashboard"} />
+      <QuickLink href="/admin/bookings" label="Book" icon={Plus} active={pathname.startsWith("/admin/bookings")} />
+      <QuickLink href="/admin/scan" label="Scan" icon={ScanLine} active={pathname.startsWith("/admin/scan")} primary />
+      <QuickLink href="/admin/shipments" label="Track" icon={PackageSearch} active={pathname.startsWith("/admin/shipments")} />
+      <button onClick={() => setMenu(true)} className="flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-600"><Menu size={21} />More</button>
+    </nav>
+    {search && <QuickSearch onClose={() => setSearch(false)} />}
+  </div>;
+}
+
+function QuickLink({ href, label, icon: Icon, active, primary }: { href: string; label: string; icon: typeof Gauge; active: boolean; primary?: boolean }) {
+  return <Link href={href} className={`relative flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium ${active ? "text-orange-600" : "text-slate-600"}`}><span className={primary ? "-mt-7 grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-white shadow-lg ring-4 ring-white" : ""}><Icon size={primary ? 24 : 21} /></span>{label}</Link>;
+}
+
+type SearchResults = { shipments: { _id: string; awbNumber: string; trackingId?: string; currentStatus: string; destinationCity?: string }[]; branches: { _id: string; name: string; code: string; city: string; state: string }[]; pin?: { pinCode: string; serviceable: boolean; message: string; areas: { areaName: string; branch: { name: string; code: string }; deliveryDays?: number }[] } };
+function QuickSearch({ onClose }: { onClose: () => void }) {
+  const router = useRouter(); const input = useRef<HTMLInputElement>(null); const [query, setQuery] = useState(""); const [loading, setLoading] = useState(false); const [error, setError] = useState(""); const [results, setResults] = useState<SearchResults | null>(null);
+  useEffect(() => { input.current?.focus(); const key = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key); }, [onClose]);
+  async function submit(event: FormEvent) {
+    event.preventDefault(); const value = query.trim(); if (value.length < 2) return setError("Enter at least 2 characters"); setLoading(true); setError(""); setResults(null);
+    try {
+      if (/^\d{6}$/.test(value)) { const pin = await apiRequest<NonNullable<SearchResults["pin"]>>(`/api/v1/serviceability?pinCode=${value}`); setResults({ shipments: [], branches: [], pin }); }
+      else { const result = await apiRequest<SearchResults>(`/api/v1/quick-search?query=${encodeURIComponent(value)}`); if (!result.shipments.length && !result.branches.length) setError("No authorized shipments or branches matched this search."); setResults(result); }
+    } catch (reason) { setError(errorMessage(reason)); } finally { setLoading(false); }
+  }
+  function go(href: string) { onClose(); router.push(href); }
+  return <div className="fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/70 p-4 pt-[10vh]" role="dialog" aria-modal="true" aria-label="Operations search" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"><form onSubmit={submit} className="flex items-center gap-2 border-b p-4"><Search className="text-slate-400" size={21} /><input ref={input} value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-lg outline-none" placeholder="AWB, tracking ID, branch, city or 6-digit PIN" aria-label="Search query" /><button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Close search"><X size={20} /></button></form>
+      <div className="max-h-[65vh] overflow-y-auto p-4">{loading && <p className="py-8 text-center text-sm text-slate-500">Searching your authorized scope…</p>}{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {!results && !loading && !error && <div className="py-5 text-sm text-slate-500"><p className="font-semibold text-slate-800">Find work without leaving your current screen</p><p className="mt-2">Shipment searches require shipment permission. Branch and PIN results only include your assigned operational scope.</p></div>}
+        {results?.shipments.map((shipment) => <button key={shipment._id} onClick={() => go(`/admin/shipments?awb=${encodeURIComponent(shipment.awbNumber)}`)} className="mb-2 flex w-full items-center gap-3 rounded-xl border p-3 text-left hover:border-orange-400"><PackageSearch className="text-orange-500" /><span className="min-w-0 flex-1"><strong className="block truncate">{shipment.awbNumber}</strong><span className="text-xs capitalize text-slate-500">{shipment.currentStatus.replaceAll("_", " ")} · {shipment.destinationCity || "Destination not set"}</span></span><ChevronDown className="-rotate-90" size={17} /></button>)}
+        {results?.branches.map((branch) => <button key={branch._id} onClick={() => go(`/admin/delivery-areas?search=${encodeURIComponent(branch.code)}`)} className="mb-2 flex w-full items-center gap-3 rounded-xl border p-3 text-left hover:border-orange-400"><MapPin className="text-orange-500" /><span><strong className="block">{branch.name} ({branch.code})</strong><span className="text-xs text-slate-500">{branch.city}, {branch.state}</span></span></button>)}
+        {results?.pin && <div className="rounded-xl border p-4"><p className={`font-semibold ${results.pin.serviceable ? "text-green-700" : "text-amber-700"}`}>PIN {results.pin.pinCode}: {results.pin.serviceable ? "Serviceable" : "Not found in your scope"}</p><p className="mt-1 text-sm text-slate-600">{results.pin.message}</p>{results.pin.areas.map((area, index) => <div key={`${area.branch.code}-${index}`} className="mt-3 border-t pt-3 text-sm"><strong>{area.areaName}</strong><p className="text-slate-600">{area.branch.name} · {area.deliveryDays ? `${area.deliveryDays} delivery days` : "Delivery estimate not configured"}</p></div>)}</div>}
+      </div><div className="border-t bg-slate-50 px-4 py-3 text-xs text-slate-500">Press Enter to search · Esc to close</div>
     </div>
   </div>;
 }

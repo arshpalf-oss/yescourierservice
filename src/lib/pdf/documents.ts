@@ -2,10 +2,10 @@ import { Branch, Customer, Route } from "@/models/core";
 import { BagOrContainer, Manifest, ManifestItem, Shipment } from "@/models/operations";
 import { Invoice, InvoiceItem } from "@/models/finance";
 import type { ActorContext } from "@/types/domain";
-import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { canViewCustomerFinance, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { ForbiddenError, NotFoundError } from "@/lib/domain/errors";
-import { getShipmentDetail } from "@/lib/domain/shipments";
+import { getShipmentForActor } from "@/lib/domain/shipment-query";
 import { getSettings } from "@/lib/domain/settings";
 import { PdfBuilder } from "@/lib/pdf/builder";
 import { formatDate } from "@/lib/utils";
@@ -13,8 +13,14 @@ import { formatDate } from "@/lib/utils";
 const money = (value: unknown) => `INR ${Number(value ?? 0).toFixed(2)}`;
 
 export async function shipmentDocument(id: string, type: "receipt" | "label", actor: ActorContext) {
-  if (!hasPermission(actor, PERMISSIONS.bookingQuote) && !hasPermission(actor, PERMISSIONS.financeView) && actor.role !== "auditor") throw new ForbiddenError("Document access is not authorized for this role");
-  const detail = await getShipmentDetail(id, actor) as any;
+  const canViewFinance = canViewCustomerFinance(actor);
+  if (!hasPermission(actor, PERMISSIONS.shipmentView) || !hasPermission(actor, PERMISSIONS.documentView)) throw new ForbiddenError("Document access is not authorized for this role");
+  if (type === "receipt" && !canViewFinance) throw new ForbiddenError("Booking receipts contain financial snapshots and require an explicit finance permission");
+  // Document generation needs the server-side snapshot, but the public shipment
+  // DTO remains finance-gated. Only the explicitly authorized PDF fields below
+  // are rendered; raw database documents are never returned to the browser.
+  const result = await getShipmentForActor(id, actor, true);
+  const detail = { shipment: result.shipment, origin: result.origin, destination: result.destination } as any;
   const shipment = detail.shipment;
   const settings = await getSettings();
   const pdf = await PdfBuilder.create(type === "label" ? "PARCEL LABEL" : "BOOKING RECEIPT", shipment.awbNumber);
@@ -25,7 +31,7 @@ export async function shipmentDocument(id: string, type: "receipt" | "label", ac
     pdf.text(`${shipment.receiverSnapshot.address}\n${shipment.receiverSnapshot.city}, ${shipment.receiverSnapshot.state} ${shipment.receiverSnapshot.pinCode}\nPhone: ${shipment.receiverSnapshot.mobile}`);
     pdf.line(); pdf.keyValue("Origin", `${detail.origin?.name} (${detail.origin?.code})`); pdf.keyValue("Destination", `${detail.destination?.name} (${detail.destination?.code})`);
     pdf.keyValue("Service", shipment.serviceType); pdf.keyValue("Packages", shipment.parcelDetails.packages); pdf.keyValue("Chargeable weight", `${shipment.chargeableWeight} kg`);
-    if (Number(shipment.paymentSnapshot.codAmount) > 0) pdf.keyValue("COD to collect", money(shipment.paymentSnapshot.codAmount));
+    if (canViewFinance && Number(shipment.paymentSnapshot.codAmount) > 0) pdf.keyValue("COD to collect", money(shipment.paymentSnapshot.codAmount));
     pdf.keyValue("AWB", shipment.awbNumber);
   } else {
     await pdf.qr(shipment.awbNumber, 96);
@@ -73,7 +79,8 @@ export async function manifestDocument(id: string, actor: ActorContext) {
 }
 
 export async function invoiceDocument(id: string, actor: ActorContext) {
-  if (!hasPermission(actor, PERMISSIONS.invoiceManage) && !hasPermission(actor, PERMISSIONS.financeView) && actor.role !== "auditor") throw new ForbiddenError("Invoice document access is not authorized");
+  const canViewFinance = canViewCustomerFinance(actor);
+  if (!canViewFinance || (!hasPermission(actor, PERMISSIONS.invoiceManage) && !hasPermission(actor, PERMISSIONS.financeView)) || !hasPermission(actor, PERMISSIONS.documentView)) throw new ForbiddenError("Invoice document access requires invoice/finance and document permissions");
   const invoice = await Invoice.findById(id).lean(); if (!invoice) throw new NotFoundError("Invoice");
   const [customer, items, settings] = await Promise.all([Customer.findById(invoice.customer).lean(), InvoiceItem.find({ invoice: invoice._id }).lean(), getSettings()]);
   if (!customer) throw new NotFoundError("Customer");

@@ -100,6 +100,36 @@ export class PdfBuilder {
     if (current) lines.push(current);
     return lines;
   }
+  /** Print a bordered table, repeating its header after an automatic page break. */
+  table(headers: string[], rows: string[][], widths?: number[]) {
+    const columnWidths = widths ?? headers.map(() => 511 / headers.length);
+    if (columnWidths.length !== headers.length || Math.round(columnWidths.reduce((sum, width) => sum + width, 0)) !== 511) throw new Error("PDF table widths must match the columns and total 511");
+    if (rows.some((row) => row.length !== headers.length)) throw new Error("PDF table rows must match the header columns");
+    const drawRow = (cells: string[], header = false) => {
+      const font = header ? this.bold : this.regular; const size = header ? 7 : 6.8;
+      const wrapped = cells.map((cell, index) => this.wrap(String(cell ?? "").slice(0, 1200), font, size, Math.max(10, (columnWidths[index] ?? 0) - 7)));
+      const height = Math.max(18, ...wrapped.map((lines) => lines.length * 8.5 + 7));
+      let x = 42;
+      wrapped.forEach((lines, column) => {
+        this.page.drawRectangle({ x, y: this.y - height, width: columnWidths[column] ?? 0, height, borderColor: rgb(0.75, 0.78, 0.82), borderWidth: 0.45, color: header ? rgb(0.91, 0.93, 0.96) : undefined });
+        lines.forEach((line, index) => this.page.drawText(line, { x: x + 3.5, y: this.y - 11 - index * 8.5, size, font, color: ink }));
+        x += columnWidths[column] ?? 0;
+      });
+      this.y -= height;
+    };
+    const rowHeight = (cells: string[], header = false) => {
+      const font = header ? this.bold : this.regular; const size = header ? 7 : 6.8;
+      return Math.max(18, ...cells.map((cell, index) => this.wrap(String(cell ?? "").slice(0, 1200), font, size, Math.max(10, (columnWidths[index] ?? 0) - 7)).length * 8.5 + 7));
+    };
+    this.ensure(rowHeight(headers, true) + 4); drawRow(headers, true);
+    for (const row of rows) {
+      const height = rowHeight(row);
+      if (this.y - height < 48) { this.addPage(); drawRow(headers, true); }
+      drawRow(row);
+    }
+    this.y -= 8;
+  }
+
   async save(): Promise<Uint8Array> {
     const pages = this.doc.getPages();
     pages.forEach((page, index) => page.drawText(`Page ${index + 1} of ${pages.length}  |  Generated ${new Date().toISOString()}`, { x: 42, y: 25, size: 7, font: this.regular, color: muted }));

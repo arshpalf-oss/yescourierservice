@@ -5,7 +5,7 @@ import { ExceptionCase, PickupRequest } from "@/models/admin";
 import type { ActorContext } from "@/types/domain";
 import type { z } from "zod";
 import type { operationListSchema } from "@/lib/validation/schemas";
-import { assertPermission, PERMISSIONS } from "@/lib/permissions";
+import { assertPermission, canViewCustomerFinance, PERMISSIONS } from "@/lib/permissions";
 import { assertAssignedBranchAccess, assertBranchAccess, canAccessBranch } from "@/lib/auth/scope";
 import { ForbiddenError, NotFoundError } from "@/lib/domain/errors";
 import { anyBranchScope, authorizedScopeBranchIds, canAccessOperationalRegion, emptyScopeFilter, scopeBranchIds } from "@/lib/domain/queries";
@@ -173,7 +173,7 @@ function deliveryRunDto(value: unknown): DeliveryRunRecord {
     cancelledReason: run.cancelledReason ? String(run.cancelledReason) : undefined, createdAt: run.createdAt, updatedAt: run.updatedAt,
   };
 }
-function deliveryRunItemDto(value: unknown): DeliveryRunItemRecord {
+function deliveryRunItemDto(value: unknown, canViewCollections: boolean): DeliveryRunItemRecord {
   const item = value as LooseRecord;
   const shipment = item.shipment as LooseRecord | null;
   return {
@@ -193,10 +193,10 @@ function deliveryRunItemDto(value: unknown): DeliveryRunItemRecord {
         packages: shipment.parcelDetails?.packages === undefined ? undefined : Number(shipment.parcelDetails.packages),
         specialInstructions: shipment.parcelDetails?.specialInstructions ? String(shipment.parcelDetails.specialInstructions) : undefined,
       },
-      payment: {
+      ...(canViewCollections ? { payment: {
         paymentType: String(shipment.paymentSnapshot?.paymentType ?? ""), codAmount: Number(shipment.paymentSnapshot?.codAmount ?? 0),
         collectionDue: ["cod", "pending_manual"].includes(String(shipment.paymentSnapshot?.paymentType ?? "")) ? Number(shipment.paymentSnapshot?.amountDue ?? 0) : 0,
-      },
+      } } : {}),
     } : null,
   };
 }
@@ -238,7 +238,8 @@ export async function getDeliveryRun(id: string, actor: ActorContext): Promise<D
       .sort({ createdAt: 1 }).limit(1000).lean(),
     DeliveryRunItem.countDocuments(itemFilter),
   ]);
-  return { run: deliveryRunDto(run), items: items.map(deliveryRunItemDto), itemTotal };
+  const canViewCollections = actor.role === "delivery_rider" || canViewCustomerFinance(actor);
+  return { run: deliveryRunDto(run), items: items.map((item) => deliveryRunItemDto(item, canViewCollections)), itemTotal };
 }
 
 function returnDto(value: unknown): ReturnRecord {

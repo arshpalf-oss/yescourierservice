@@ -18,7 +18,7 @@ type RemittanceRow = { _id: string; remittanceNumber: string; amount: number; st
 
 export default async function CreditCodPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requirePageActor(crypto.randomUUID()); const raw = await searchParams; const view = ["collections", "remittances"].includes(raw.view ?? "") ? raw.view! : "customers";
-  const input = adminListSchema.parse({ q: raw.q, status: raw.status, branchId: raw.branchId, page: raw.page, limit: 25 });
+  const input = adminListSchema.parse({ q: raw.q, status: raw.status, branchId: raw.branchId || undefined, page: raw.page, limit: 25 });
   const canFinance = hasPermission(actor, PERMISSIONS.financeManage); const canCredit = hasPermission(actor, PERMISSIONS.creditManage);
   const [credit, collections, remittances, options] = await Promise.all([
     view === "customers" ? listCreditDirectory(actor, input) : Promise.resolve(null),

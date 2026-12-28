@@ -121,13 +121,21 @@ grant(["national_operations", "regional_manager", "branch_manager", "hub_manager
 grant(["auditor"], PERMISSIONS.masterView, PERMISSIONS.loadIntimationView, PERMISSIONS.householdGoodsView,
   PERMISSIONS.consentView, PERMISSIONS.ewayBillView, PERMISSIONS.ledgerView);
 grant(["national_operations", "regional_manager", "branch_manager", "hub_manager", "booking_staff", "hub_staff", "dispatcher", "delivery_rider", "customer_support"], PERMISSIONS.documentManage);
+// Release metadata is an administrative function; operational and finance roles do not inherit it.
+grant(["national_operations", "regional_manager"], PERMISSIONS.releaseManage);
 
 export function hasPermission(actor: Pick<ActorContext, "permissions">, permission: string): boolean {
-  return actor.permissions.includes("*") || actor.permissions.includes(permission);
+  const permissions = actor.permissions ?? [];
+  return permissions.includes("*") || permissions.includes(permission);
 }
 
 export function assertPermission(actor: Pick<ActorContext, "permissions">, permission: string): void {
   if (!hasPermission(actor, permission)) throw new ForbiddenError(`Missing permission: ${permission}`);
+}
+
+/** Customer balances, limits, ledger values and financial snapshots are not general shipment data. */
+export function canViewCustomerFinance(actor: Pick<ActorContext, "permissions">): boolean {
+  return hasPermission(actor, PERMISSIONS.financeView) || hasPermission(actor, PERMISSIONS.reportsFinancial) || hasPermission(actor, PERMISSIONS.ledgerView);
 }
 
 export function assertNoAuditWrite(actor: ActorContext): void {

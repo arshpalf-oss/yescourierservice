@@ -39,7 +39,7 @@ export interface DeliveryRunItemRecord {
     _id: string; awbNumber: string; currentStatus: string; deliveryAttemptCount: number;
     receiverSnapshot: { name: string; mobile: string; address: string; city: string; state: string; pinCode: string };
     parcelDetails: { category?: string; packages?: number; specialInstructions?: string };
-    payment: { paymentType: string; codAmount: number; collectionDue: number };
+    payment?: { paymentType: string; codAmount: number; collectionDue: number };
   } | null;
 }
 export interface DeliveryRunListData { runs: DeliveryRunRecord[]; total: number; page: number; pages: number; }

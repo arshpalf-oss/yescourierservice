@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus, Route } from "lucide-react";
 import { requirePageActor } from "@/lib/auth/page";
-import { hasPermission, PERMISSIONS } from "@/lib/permissions";
+import { canViewCustomerFinance, hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { listDeliveryRuns } from "@/lib/domain/operations-query";
+import { dashboardData } from "@/lib/domain/reports";
 import { deliveryOptions } from "@/lib/domain/delivery-options";
 import { getSettings } from "@/lib/domain/settings";
 import { operationListSchema } from "@/lib/validation/schemas";
@@ -28,13 +29,26 @@ export default async function DeliveryRunsPage({ searchParams }: { searchParams:
   const raw = await searchParams;
   const input = operationListSchema.parse({ id: raw.id, code: raw.code, status: raw.status, page: raw.page ?? 1, limit: 50 });
   const canManage = hasPermission(actor, PERMISSIONS.deliveryManage);
-  const [result, options, settings] = await Promise.all([
+  const [result, options, settings, dashboard] = await Promise.all([
     listDeliveryRuns(actor, input), canManage ? deliveryOptions(actor) : Promise.resolve(null), canManage ? getSettings() : Promise.resolve(null),
+    hasPermission(actor, PERMISSIONS.dashboard) ? dashboardData(actor) : Promise.resolve(null),
   ]);
   const data = serialize(result);
+  const metrics = dashboard ? (dashboard.scope === "rider" ? [
+    { label: "Assigned runs", value: dashboard.metrics.assignedRuns, href: "/rider/dashboard" },
+    { label: "Pending items", value: dashboard.metrics.pending, href: "/rider/dashboard" },
+    { label: "Delivered items", value: dashboard.metrics.delivered, href: "/rider/dashboard" },
+    { label: "Failed / returned", value: dashboard.metrics.failed + dashboard.metrics.returned, href: "/rider/dashboard" },
+  ] : [
+    { label: "Out for delivery", value: dashboard.metrics.outForDelivery, href: "/admin/pending-consignments?status=out_for_delivery" },
+    { label: "Delivered today", value: dashboard.metrics.deliveredToday, href: "/admin/shipments?status=delivered" },
+    { label: "Failed delivery queue", value: dashboard.metrics.failed, href: "/admin/pending-consignments?status=delivery_attempt_failed" },
+    { label: "Return in progress", value: dashboard.metrics.returns, href: "/admin/returns" },
+  ]) : [];
   return (
     <div>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.16em] text-brand-600">Last-mile custody</p><h1 className="admin-title mt-1">Delivery runs</h1><p className="admin-subtitle">Assign destination parcels, prove rider handover, and reconcile every delivered or returned item.</p></div><Link href="/admin/scan" className="text-sm font-bold text-brand-700">Open scan workbench →</Link></div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-black uppercase tracking-[.16em] text-brand-600">Last-mile custody</p><h1 className="admin-title mt-1">Delivery dashboard</h1><p className="admin-subtitle">Live scoped totals, destination parcels, rider handover, and reconciliation for every delivered or returned item.</p></div><Link href="/admin/scan" className="text-sm font-bold text-brand-700">Open scan workbench →</Link></div>
+      {metrics.length > 0 && <section aria-label="Live delivery totals" className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">{metrics.map((metric) => <Link key={metric.label} href={metric.href} className="rounded-2xl border bg-white p-4 shadow-sm transition hover:border-accent-400"><Route className="h-5 w-5 text-violet-700" /><p className="mt-3 text-2xl font-black">{metric.value}</p><p className="mt-1 text-xs font-semibold leading-5 text-slate-500">{metric.label}</p></Link>)}</section>}
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_460px]">
         <section>
           <form className="card mb-5 flex flex-col gap-3 p-4 sm:flex-row" action="/admin/delivery">
@@ -49,7 +63,7 @@ export default async function DeliveryRunsPage({ searchParams }: { searchParams:
           </Link>)}</div> : <EmptyState title="No delivery runs found" description="Create a run at an authorized destination branch, assign eligible parcels, and complete physical rider handover." />}
           <p className="mt-4 text-xs text-slate-400">Page {data.page} of {Math.max(1, data.pages)} · {data.total} run{data.total === 1 ? "" : "s"}</p>
         </section>
-        {canManage && options && settings ? <aside><h2 className="mb-3 flex items-center gap-2 text-lg font-black"><Plus className="h-5 w-5 text-brand-600" />Create delivery run</h2><DeliveryRunForm {...serialize({ ...options, defaultDate: todayInIndia(), maxDeliveryAttempts: settings.delivery.maxDeliveryAttempts, canOverride: settings.delivery.overrideRoles.includes(actor.role) })} /></aside> : <aside className="card h-fit p-5 text-sm leading-6 text-slate-500"><Route className="mb-3 h-6 w-6 text-brand-600" />You have read-only delivery access. Run creation and handover require additional permissions.</aside>}
+        {canManage && options && settings ? <aside><h2 className="mb-3 flex items-center gap-2 text-lg font-black"><Plus className="h-5 w-5 text-brand-600" />Create delivery run</h2><DeliveryRunForm {...serialize({ ...options, defaultDate: todayInIndia(), maxDeliveryAttempts: settings.delivery.maxDeliveryAttempts, canOverride: settings.delivery.overrideRoles.includes(actor.role), canViewFinance: canViewCustomerFinance(actor) })} /></aside> : <aside className="card h-fit p-5 text-sm leading-6 text-slate-500"><Route className="mb-3 h-6 w-6 text-brand-600" />You have read-only delivery access. Run creation and handover require additional permissions.</aside>}
       </div>
     </div>
   );

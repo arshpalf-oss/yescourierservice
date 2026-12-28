@@ -1,6 +1,12 @@
 /* YCS web worker: authenticated navigation is always network-only. */
-const STATIC_CACHE = "ycs-static-v1";
-self.addEventListener("install", () => { self.skipWaiting(); });
+const STATIC_CACHE = "ycs-static-v2";
+self.addEventListener("install", () => {
+  // Updates wait for the explicit Update & reload action in PwaStatus.
+  // No skipWaiting here: open custody/finance sessions must not be swapped silently.
+});
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+});
 self.addEventListener("activate", (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("ycs-static-") && key !== STATIC_CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });

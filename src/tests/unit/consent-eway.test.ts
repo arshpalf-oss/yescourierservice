@@ -70,7 +70,7 @@ describe("E-Way Bill mutation and alert transactions", () => {
     await listEWayBills(actor, ewayBillListSchema.parse({ status: "expired" }));
     const activeFilters = mocks.listRegister.mock.calls[0]?.[6] as Record<string, any>[];
     const expiredFilters = mocks.listRegister.mock.calls[1]?.[6] as Record<string, any>[];
-    expect(activeFilters[0]).toMatchObject({ status: "active", validUntil: { $gt: new Date("2026-12-18T12:00:00.000Z") } });
+    expect(activeFilters[0]).toMatchObject({ status: { $in: ["active", "generated", "in_transit"] }, validUntil: { $gt: new Date("2026-12-18T12:00:00.000Z") } });
     expect(expiredFilters[0]?.$or?.[1]?.$and?.[1]?.validUntil?.$lte).toEqual(new Date("2026-12-18T12:00:00.000Z"));
     vi.useRealTimers();
   });

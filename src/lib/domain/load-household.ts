@@ -13,7 +13,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@
 import { withTransaction } from "@/lib/db/transaction";
 import { auditLog, notify } from "@/lib/security/audit";
 import { nextFormattedNumber } from "@/lib/domain/numbers";
-import { payloadHash } from "@/lib/domain/idempotency";
+import { idempotentScan, payloadHash } from "@/lib/domain/idempotency";
 import { getSettings } from "@/lib/domain/settings";
 import { isCentAmount } from "@/lib/money";
 
@@ -107,12 +107,13 @@ export async function createLoadIntimation(input: z.infer<typeof loadIntimationS
     }
     const settings = await getSettings();
     const intimationNumber = await nextFormattedNumber(settings.operations.loadPrefix, "load-intimation", session);
-    const data = { intimationNumber, manifest: input.manifestId, origin: origin._id, destination: destination._id, vehicleRegistration: input.vehicleRegistration?.toUpperCase(), driverName: input.driverName, driverPhone: input.driverPhone,
+    const data = { intimationNumber, manifest: input.manifestId, origin: origin._id, destination: destination._id, vehicleRegistration: input.vehicleRegistration?.toUpperCase(), vehicleType: input.vehicleType,
+      transporterName: input.transporterName, lrNumber: input.lrNumber, lrDate: input.lrDate ? new Date(`${input.lrDate}T00:00:00+05:30`) : undefined, sealNumber: input.sealNumber, driverName: input.driverName, driverPhone: input.driverPhone,
       expectedDeparture: input.expectedDeparture ? new Date(input.expectedDeparture) : undefined, expectedArrival: input.expectedArrival ? new Date(input.expectedArrival) : undefined,
       notes: input.notes, status: "draft", version: 0, history: [{ status: "draft", at: new Date(), actor: actor.userId, note: input.reason }] };
     return data;
   }, async (record, session) => {
-    await notify({ branchId: String(record.destination), type: "load_intimation.created", title: `Load intimation ${record.intimationNumber}`, body: "A draft load intimation requires review at the destination branch.", entityType: "LoadIntimation", entityId: String(record._id), entityUrl: `/admin/load-intimations/${String(record._id)}`, dedupeKey: `load:${String(record._id)}:created` }, session);
+    await notify({ branchId: String(record.destination), type: "load_intimation.created", title: `Load intimation ${record.intimationNumber}`, body: "A draft load intimation requires review at the destination branch.", entityType: "LoadIntimation", entityId: String(record._id), entityUrl: `/admin/load-intimation?id=${String(record._id)}`, dedupeKey: `load:${String(record._id)}:created` }, session);
   });
 }
 
@@ -123,17 +124,32 @@ export async function listLoadIntimations(actor: ActorContext, input: ListInput)
 
 export async function updateLoadIntimationStatus(id: string, input: z.infer<typeof loadIntimationStatusSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.loadIntimationManage);
-  return withTransaction(async (session) => {
+  const initial = await LoadIntimation.findById(id).select("origin destination").lean();
+  if (!initial) throw new NotFoundError("Load intimation");
+  const destinationAction = ["acknowledged", "arrived", "closed"].includes(input.status);
+  const operatingBranchId = String(destinationAction ? initial.destination : initial.origin);
+  await branchForMutation(actor, operatingBranchId);
+  return idempotentScan({ actor, idempotencyKey: input.idempotencyKey, entityType: "load_intimation", entityId: id, action: "status", branchId: operatingBranchId, payload: input }, async (session) => {
     const record = await LoadIntimation.findById(id).session(session);
     if (!record) throw new NotFoundError("Load intimation");
-    await branchForMutation(actor, String(record.origin), session);
-    const allowed: Record<string, string[]> = { draft: ["submitted", "cancelled"], submitted: ["acknowledged", "cancelled"], acknowledged: ["closed"], closed: [], cancelled: [] };
+    await branchForMutation(actor, operatingBranchId, session);
+    const allowed: Record<string, string[]> = {
+      draft: ["submitted", "shared", "cancelled"], submitted: ["acknowledged", "shared", "departed", "cancelled"], acknowledged: ["departed", "closed"],
+      shared: ["departed", "cancelled"], departed: ["arrived", "closed"], arrived: ["closed"], closed: [], cancelled: [],
+    };
     if (!allowed[record.status]?.includes(input.status)) throw new ConflictError(`Cannot move load intimation from ${record.status} to ${input.status}`);
-    const updated = await LoadIntimation.findOneAndUpdate({ _id: id, status: record.status, version: record.version }, { $set: { status: input.status }, $push: { history: { status: input.status, at: new Date(), actor: actor.userId, note: input.reason } }, $inc: { version: 1 } }, { new: true, session });
+    if (input.actualDeparture && input.status !== "departed" || input.actualArrival && input.status !== "arrived") throw new ValidationError("Actual timestamps must match the departure or arrival transition");
+    const set: Loose = { status: input.status };
+    if (input.status === "departed") set.actualDeparture = input.actualDeparture ? new Date(input.actualDeparture) : new Date();
+    if (input.status === "arrived") set.actualArrival = input.actualArrival ? new Date(input.actualArrival) : new Date();
+    const departure = set.actualDeparture ?? record.actualDeparture; const arrival = set.actualArrival ?? record.actualArrival;
+    if (departure && arrival && new Date(arrival).getTime() < new Date(departure).getTime()) throw new ValidationError("Actual arrival cannot precede actual departure");
+    const updated = await LoadIntimation.findOneAndUpdate({ _id: id, status: record.status, version: record.version }, { $set: set, $push: { history: { status: input.status, at: new Date(), actor: actor.userId, note: input.reason } }, $inc: { version: 1 } }, { new: true, session });
     if (!updated) throw new ConflictError("Load intimation changed concurrently");
-    await auditLog(actor, { action: "load_intimation.status_changed", entityType: "LoadIntimation", entityId: id, oldValue: { status: record.status }, newValue: { status: input.status }, reason: input.reason, branchId: String(record.origin) }, session);
-    await notify({ branchId: String(record.destination), type: `load_intimation.${input.status}`, title: `Load intimation ${record.intimationNumber} ${input.status.replaceAll("_", " ")}`, body: "The load intimation status changed. Open the authorized register for details.", entityType: "LoadIntimation", entityId: id, entityUrl: `/admin/load-intimations/${id}`, dedupeKey: `load:${id}:${input.status}:${updated.version}` }, session);
-    return updated;
+    await auditLog(actor, { action: "load_intimation.status_changed", entityType: "LoadIntimation", entityId: id, oldValue: { status: record.status }, newValue: set, reason: input.reason, branchId: operatingBranchId }, session);
+    const notificationBranchId = String(operatingBranchId === String(record.origin) ? record.destination : record.origin);
+    await notify({ branchId: notificationBranchId, type: `load_intimation.${input.status}`, title: `Load intimation ${record.intimationNumber} ${input.status.replaceAll("_", " ")}`, body: "The load intimation status changed. Open the authorized register for details.", entityType: "LoadIntimation", entityId: id, entityUrl: `/admin/load-intimation?id=${id}`, dedupeKey: `load:${id}:${input.status}:${updated.version}` }, session);
+    return updated.toObject() as Loose;
   });
 }
 
@@ -144,9 +160,11 @@ function householdQuote(input: z.infer<typeof householdGoodsSchema>, settings: A
   if (!isCentAmount(declaredTotal) || declaredTotal > config.maxDeclaredValue) throw new ValidationError("Declared inventory value exceeds the configured limit or uses invalid precision");
   if (config.allowedCategories.length && input.inventory.some((item) => !config.allowedCategories.some((category) => item.description.toLowerCase().includes(category.toLowerCase())))) throw new ValidationError("Inventory contains a category outside the configured Household Goods policy");
   const days = input.pickupDate && input.deliveryDate ? Math.max(0, Math.ceil((new Date(`${input.deliveryDate}T00:00:00+05:30`).getTime() - new Date(`${input.pickupDate}T00:00:00+05:30`).getTime()) / 86400000)) : 0;
-  const amount = Math.round((config.baseCharge + (input.packingRequired ? config.packingCharge : 0) + (input.storageRequired ? days * config.storageChargePerDay : 0)) * 100) / 100;
-  if (!isCentAmount(amount)) throw new ConflictError("Configured Household Goods charges must use cent precision");
-  return { amount, declaredTotal, storageDays: days, configurationSnapshot: { ...config, calculatedAt: new Date().toISOString() } };
+  const packingCharge = input.packingRequired ? config.packingCharge : 0;
+  const storageCharge = input.storageRequired ? days * config.storageChargePerDay : 0;
+  const amount = Math.round((config.baseCharge + packingCharge + storageCharge) * 100) / 100;
+  if (!isCentAmount(amount) || !isCentAmount(packingCharge) || !isCentAmount(storageCharge)) throw new ConflictError("Configured Household Goods charges must use cent precision");
+  return { amount, declaredTotal, storageDays: days, configurationSnapshot: { ...config, calculatedAt: new Date().toISOString(), quote: { baseCharge: config.baseCharge, packingCharge, storageDays: days, storageChargePerDay: config.storageChargePerDay, storageCharge, declaredTotal, total: amount } } };
 }
 
 export async function createHouseholdGoodsBooking(input: z.infer<typeof householdGoodsSchema>, actor: ActorContext) {
@@ -162,9 +180,9 @@ export async function createHouseholdGoodsBooking(input: z.infer<typeof househol
     const settings = await getSettings();
     const quote = householdQuote(input, settings);
     const bookingNumber = await nextFormattedNumber(settings.operations.householdPrefix, "household-goods", session);
-    return { bookingNumber, shipment: input.shipmentId, customerName: input.customerName, customerMobile: input.customerMobile, origin: origin._id, destination: destination._id,
-      pickupDate: input.pickupDate ? new Date(`${input.pickupDate}T00:00:00+05:30`) : undefined, deliveryDate: input.deliveryDate ? new Date(`${input.deliveryDate}T00:00:00+05:30`) : undefined,
-      inventory: input.inventory, packingRequired: input.packingRequired, storageRequired: input.storageRequired, specialInstructions: input.specialInstructions,
+    return { bookingNumber, shipment: input.shipmentId, customerName: input.customerName, customerMobile: input.customerMobile, customerEmail: input.customerEmail || undefined, origin: origin._id, destination: destination._id,
+      pickupAddress: input.pickupAddress, deliveryAddress: input.deliveryAddress, pickupDate: input.pickupDate ? new Date(`${input.pickupDate}T00:00:00+05:30`) : undefined, deliveryDate: input.deliveryDate ? new Date(`${input.deliveryDate}T00:00:00+05:30`) : undefined,
+      inventory: input.inventory, packingRequired: input.packingRequired, storageRequired: input.storageRequired, insuranceRequired: input.insuranceRequired, specialInstructions: input.specialInstructions,
       status: "draft", quotedAmount: quote.amount, configurationSnapshot: quote.configurationSnapshot, version: 0 };
   });
 }
@@ -176,10 +194,13 @@ export async function listHouseholdGoodsBookings(actor: ActorContext, input: Lis
 
 export async function updateHouseholdGoodsStatus(id: string, input: z.infer<typeof householdGoodsStatusSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.householdGoodsManage);
-  return withTransaction(async (session) => {
+  const initial = await HouseholdGoodsBooking.findById(id).select("origin").lean();
+  if (!initial) throw new NotFoundError("Household Goods booking");
+  const branchId = String(initial.origin); await branchForMutation(actor, branchId);
+  return idempotentScan({ actor, idempotencyKey: input.idempotencyKey, entityType: "household_goods", entityId: id, action: "status", branchId, payload: input }, async (session) => {
     const record = await HouseholdGoodsBooking.findById(id).session(session);
     if (!record) throw new NotFoundError("Household Goods booking");
-    await branchForMutation(actor, String(record.origin), session);
+    await branchForMutation(actor, branchId, session);
     const allowed: Record<string, string[]> = { draft: ["confirmed", "cancelled"], confirmed: ["in_transit", "cancelled"], in_transit: ["delivered"], delivered: [], cancelled: [] };
     if (!allowed[record.status]?.includes(input.status)) throw new ConflictError(`Cannot move Household Goods booking from ${record.status} to ${input.status}`);
     if (input.status === "delivered" && record.shipment) {
@@ -188,8 +209,8 @@ export async function updateHouseholdGoodsStatus(id: string, input: z.infer<type
     }
     const updated = await HouseholdGoodsBooking.findOneAndUpdate({ _id: id, status: record.status, version: record.version }, { $set: { status: input.status }, $inc: { version: 1 } }, { new: true, session });
     if (!updated) throw new ConflictError("Household Goods booking changed concurrently");
-    await auditLog(actor, { action: "household_goods.status_changed", entityType: "HouseholdGoodsBooking", entityId: id, oldValue: { status: record.status }, newValue: { status: input.status }, reason: input.reason, branchId: String(record.origin) }, session);
-    return updated;
+    await auditLog(actor, { action: "household_goods.status_changed", entityType: "HouseholdGoodsBooking", entityId: id, oldValue: { status: record.status }, newValue: { status: input.status }, reason: input.reason, branchId }, session);
+    return updated.toObject() as Loose;
   });
 }
 

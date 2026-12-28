@@ -3,7 +3,7 @@ import { Shipment } from "@/models/operations";
 import type { ActorContext } from "@/types/domain";
 import type { creditAdjustmentSchema, customerSchema, customerUpdateSchema } from "@/lib/validation/schemas";
 import type { z } from "zod";
-import { assertPermission, PERMISSIONS } from "@/lib/permissions";
+import { assertPermission, canViewCustomerFinance, PERMISSIONS } from "@/lib/permissions";
 import { assertBranchAccess } from "@/lib/auth/scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/domain/errors";
 import { withTransaction } from "@/lib/db/transaction";
@@ -136,5 +136,6 @@ export async function listCustomers(actor: ActorContext) {
     if (!branchIds.length) return [];
     filter.homeBranch = { $in: branchIds };
   }
-  return Customer.find(filter).sort({ name: 1 }).limit(500).lean();
+  const financialFields = canViewCustomerFinance(actor) ? " creditLimit codLimit outstandingBalance codOutstanding" : "";
+  return Customer.find(filter).select(`customerCode name mobile email company gstNumber address city state pinCode type accountStatus homeBranch createdAt${financialFields}`).sort({ name: 1 }).limit(500).lean();
 }

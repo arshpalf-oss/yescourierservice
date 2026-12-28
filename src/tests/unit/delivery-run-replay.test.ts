@@ -46,8 +46,9 @@ const ids = {
 };
 const actor = { userId: ids.user, name: "Dispatcher", role: "branch_manager", branchIds: [ids.branch], regionIds: [] } as unknown as ActorContext;
 const input = { branchId: ids.branch, riderId: ids.rider, date: "2026-12-18", shipmentIds: [], idempotencyKey: "delivery-replay-0001" };
-const existing = { _id: ids.run, runNumber: "YCS-RUN-0001", createdBy: ids.user, branch: ids.branch, idempotencyRequestHash: "matching-hash" };
-const items = [{ _id: ids.item, run: ids.run, status: "assigned" }];
+const existing = { _id: ids.run, runNumber: "YCS-RUN-0001", status: "draft", date: "2026-12-18", createdBy: ids.user, branch: ids.branch, rider: ids.rider, vehicle: null, completionStatus: "pending", version: 1, createdAt: "2026-12-18T00:00:00Z", updatedAt: "2026-12-18T00:00:00Z", idempotencyRequestHash: "matching-hash" };
+const items = [{ _id: ids.item, run: ids.run, shipment: "64b000000000000000000016", awbNumber: "YCS-AWB-0001", status: "assigned", collection: { amount: 500 } }];
+const projected = { data: { run: { _id: ids.run, runNumber: "YCS-RUN-0001", status: "draft", date: "2026-12-18", branch: ids.branch, rider: ids.rider, completionStatus: "pending", version: 1, createdAt: "2026-12-18T00:00:00Z", updatedAt: "2026-12-18T00:00:00Z" }, items: [{ _id: ids.item, shipment: "64b000000000000000000016", awbNumber: "YCS-AWB-0001", status: "assigned" }] }, duplicate: true };
 
 describe("delivery-run creation replay", () => {
   beforeEach(() => {
@@ -60,7 +61,7 @@ describe("delivery-run creation replay", () => {
 
   it("returns the original creation envelope and items without starting another transaction", async () => {
     const result = await createDeliveryRun(input, actor);
-    expect(result).toEqual({ data: { run: existing, items }, duplicate: true });
+    expect(result).toEqual(projected);
     expect(mocks.itemFind).toHaveBeenCalledWith({ run: ids.run });
     expect(mocks.getSettings).not.toHaveBeenCalled();
     expect(mocks.withTransaction).not.toHaveBeenCalled();
@@ -81,7 +82,7 @@ describe("delivery-run creation replay", () => {
     mocks.withTransaction.mockRejectedValue(Object.assign(new Error("duplicate key"), { code: 11000 }));
 
     const result = await createDeliveryRun(input, actor);
-    expect(result).toEqual({ data: { run: existing, items }, duplicate: true });
+    expect(result).toEqual(projected);
     expect(mocks.withTransaction).toHaveBeenCalledOnce();
     expect(mocks.runFindOne).toHaveBeenCalledTimes(2);
     expect(mocks.itemFind).toHaveBeenCalledWith({ run: ids.run });

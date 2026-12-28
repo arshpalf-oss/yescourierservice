@@ -18,7 +18,7 @@ type InvoiceRow = { _id: string; invoiceNumber: string; status: string; issueDat
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requirePageActor(crypto.randomUUID()); const raw = await searchParams;
-  const input = adminListSchema.parse({ q: raw.q, status: raw.status, customerId: raw.customerId, page: raw.page, limit: 25 });
+  const input = adminListSchema.parse({ q: raw.q, status: raw.status, customerId: raw.customerId || undefined, page: raw.page, limit: 25 });
   const canManage = hasPermission(actor, PERMISSIONS.invoiceManage); const canFinance = hasPermission(actor, PERMISSIONS.financeManage);
   const [data, settings, creationOptions] = await Promise.all([listInvoices(actor, input), getSettings(), canManage ? invoiceShipmentOptions(actor) : Promise.resolve(null)]);
   const rows = data.rows as unknown as InvoiceRow[];
