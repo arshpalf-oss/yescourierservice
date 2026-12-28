@@ -16,15 +16,31 @@ export function apiJson(data: unknown, status = 200, id?: string, headers?: Head
 }
 
 export function apiMutation(result: unknown, status = 200, id?: string) {
-  // Domain scan services return { data, duplicate }; creation and administration
-  // services return their entity directly. Both have one consistent HTTP shape.
-  if (result && typeof result === "object" && "data" in result && "duplicate" in result && typeof (result as { duplicate: unknown }).duplicate === "boolean" && Object.keys(result).length === 2) {
-    const envelope = result as { data: unknown; duplicate: boolean };
-    const data = envelope.data && typeof envelope.data === "object" ? envelope.data : { value: envelope.data };
-    return apiJson({ success: true, ...data, duplicate: envelope.duplicate }, status, id);
+  // Scan services use { data, duplicate }; durable registers use
+  // { record, duplicate }. Preserve their established payload shapes, but never
+  // label a verified replay as a new 201 creation.
+  if (result && typeof result === "object" && !Array.isArray(result) && "duplicate" in result && typeof (result as { duplicate: unknown }).duplicate === "boolean" && ("data" in result || "record" in result)) {
+    const envelope = result as { data?: unknown; record?: unknown; duplicate: boolean };
+    const rest = Object.fromEntries(Object.entries(result).filter(([key]) => !["data", "record", "duplicate"].includes(key)));
+    const data = "data" in result
+      ? (envelope.data && typeof envelope.data === "object" && !Array.isArray(envelope.data) ? { ...envelope.data } : { value: envelope.data })
+      : { record: envelope.record };
+    return apiJson({ success: true, ...data, ...rest, duplicate: envelope.duplicate }, envelope.duplicate ? 200 : status, id);
   }
   if (result && typeof result === "object" && !Array.isArray(result)) return apiJson({ success: true, ...result }, status, id);
   return apiJson({ success: true, data: result }, status, id);
+}
+
+export function apiCreation(result: unknown, id?: string, dataKey?: string) {
+  if (dataKey && result && typeof result === "object" && !Array.isArray(result) && "duplicate" in result && typeof (result as { duplicate: unknown }).duplicate === "boolean") {
+    const envelope = result as Record<string, unknown>;
+    const key = dataKey in result ? dataKey : "data" in result ? "data" : "";
+    if (key) {
+      const rest = Object.fromEntries(Object.entries(result).filter(([name]) => ![key, "duplicate"].includes(name)));
+      return apiJson({ success: true, [dataKey]: envelope[key], ...rest, duplicate: envelope.duplicate }, envelope.duplicate ? 200 : 201, id);
+    }
+  }
+  return apiMutation(result, 201, id);
 }
 
 export function assertSameOrigin(request: NextRequest): void {
@@ -56,7 +72,7 @@ export function publicError(error: unknown, requestId?: string): { response: Nex
   return { status: 500, response: NextResponse.json({ error: { code: "INTERNAL_ERROR", message: "The request could not be completed. Quote the request ID when contacting support." } }, { status: 500 }) };
 }
 
-interface HandlerOptions { permission?: string; originCheck?: boolean; rateLimit?: { limit: number; windowSeconds: number } }
+interface HandlerOptions { permission?: string; originCheck?: boolean; personalState?: boolean; rateLimit?: { limit: number; windowSeconds: number } }
 export function apiRoute<RouteContext = unknown>(
   handler: (request: NextRequest, context: { actor: ActorContext; requestId: string; routeContext: RouteContext }) => Promise<NextResponse>,
   options: HandlerOptions = {},
@@ -68,7 +84,8 @@ export function apiRoute<RouteContext = unknown>(
       const actor = await getActor(id);
       if (options.permission) assertPermission(actor, options.permission);
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
-        assertNoAuditWrite(actor);
+        // Personal preferences/read receipts do not mutate operational records.
+        if (!options.personalState) assertNoAuditWrite(actor);
         const limit = options.rateLimit ?? { limit: request.nextUrl.pathname.startsWith("/api/v1/admin/") ? 60 : 120, windowSeconds: 60 };
         await consumeRateLimit(`mutation:${hashRateLimitKey(`${actor.userId}:${request.method}:${request.nextUrl.pathname}`)}`, limit.limit, limit.windowSeconds);
       }

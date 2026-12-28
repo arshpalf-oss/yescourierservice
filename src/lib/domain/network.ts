@@ -4,7 +4,7 @@ import type { ActorContext } from "@/types/domain";
 import type { branchSchema, regionSchema, routeSchema } from "@/lib/validation/schemas";
 import type { z } from "zod";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
-import { assertBranchAccess } from "@/lib/auth/scope";
+import { assertAssignedBranchAccess } from "@/lib/auth/scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/domain/errors";
 import { withTransaction } from "@/lib/db/transaction";
 import { auditLog } from "@/lib/security/audit";
@@ -93,7 +93,7 @@ export async function createRoute(input: z.infer<typeof routeSchema>, actor: Act
   return withTransaction(async (session) => {
     const [origin, destination] = await Promise.all([Branch.findOne({ _id: input.originBranchId, active: true }).session(session).lean(), Branch.findOne({ _id: input.destinationBranchId, active: true }).session(session).lean()]);
     if (!origin || !destination) throw new NotFoundError("Active route location");
-    assertBranchAccess(actor, origin);
+    assertAssignedBranchAccess(actor, origin);
     if (input.vehicleId) {
       const vehicle = await Vehicle.findOne({ _id: input.vehicleId, branch: origin._id, active: true, archivedAt: { $exists: false } }).session(session).lean();
       if (!vehicle) throw new ValidationError("Route vehicle must be active and assigned to the origin");
@@ -127,7 +127,7 @@ export async function createVehicle(input: { registrationNumber: string; type: s
   assertPermission(actor, PERMISSIONS.networkManage);
   const branch = await Branch.findOne({ _id: input.branchId, active: true }).lean();
   if (!branch) throw new NotFoundError("Active branch");
-  assertBranchAccess(actor, branch);
+  assertAssignedBranchAccess(actor, branch);
   const vehicle = await Vehicle.create({ registrationNumber: input.registrationNumber.toUpperCase(), type: input.type, capacityNote: input.capacityNote, branch: branch._id });
   await auditLog(actor, { action: "vehicle.created", entityType: "Vehicle", entityId: String(vehicle._id), newValue: { registrationNumber: vehicle.registrationNumber, type: vehicle.type }, branchId: input.branchId });
   return vehicle;

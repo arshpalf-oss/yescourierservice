@@ -5,7 +5,7 @@ import { CashCollection } from "@/models/finance";
 import type { ActorContext, AddressSnapshot, ShipmentStatus } from "@/types/domain";
 import type { BookingInput } from "@/lib/validation/schemas";
 import { validateConfiguredBookingFields, type BookingFieldConfig } from "@/lib/validation/booking-fields";
-import { assertBranchAccess } from "@/lib/auth/scope";
+import { assertAssignedBranchAccess, assertBranchAccess } from "@/lib/auth/scope";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/domain/errors";
 import { getSettings } from "@/lib/domain/settings";
@@ -49,7 +49,7 @@ async function bookingCustomer(customerId: string | undefined, actor: ActorConte
   if (!customer) throw new NotFoundError("Customer");
   const homeBranch = await Branch.findById(customer.homeBranch).lean();
   if (!homeBranch) throw new NotFoundError("Customer home branch");
-  assertBranchAccess(actor, homeBranch);
+  assertAssignedBranchAccess(actor, homeBranch);
   const account = await CreditAccount.findOne({ customer: customerId }).lean();
   return { customer, account };
 }
@@ -100,7 +100,7 @@ export async function createBooking(input: BookingInput, actor: ActorContext) {
       const existingOrigin = await Branch.findById(existing.originBranch).lean();
       if (!existingOrigin) throw new NotFoundError("Booking origin");
       assertBranchAccess(actor, existingOrigin);
-      return existing;
+      return { data: existing, duplicate: true };
     }
   }
 
@@ -178,7 +178,7 @@ export async function createBooking(input: BookingInput, actor: ActorContext) {
   });
 
   for (let retry = 0; retry < 3; retry += 1) {
-    try { return await attempt(); } catch (error: unknown) {
+    try { return { data: await attempt(), duplicate: false }; } catch (error: unknown) {
       const duplicate = typeof error === "object" && error && "code" in error && error.code === 11000;
       if (!duplicate) throw error;
       if (input.idempotencyKey) {
@@ -188,7 +188,7 @@ export async function createBooking(input: BookingInput, actor: ActorContext) {
           const replayOrigin = await Branch.findById(existing.originBranch).lean();
           if (!replayOrigin) throw new NotFoundError("Booking origin");
           assertBranchAccess(actor, replayOrigin);
-          return existing;
+          return { data: existing, duplicate: true };
         }
       }
       if (retry === 2) throw new ConflictError("Could not allocate a unique AWB. Please retry the booking.");

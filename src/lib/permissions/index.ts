@@ -46,6 +46,24 @@ export const PERMISSIONS = {
   exceptionView: "exception.view",
   exceptionManage: "exception.manage",
   pickupManage: "pickup.manage",
+  notificationsView: "notifications.view",
+  notificationsManage: "notifications.manage",
+  masterView: "master.view",
+  masterManage: "master.manage",
+  loadIntimationView: "load_intimation.view",
+  loadIntimationManage: "load_intimation.manage",
+  householdGoodsView: "household_goods.view",
+  householdGoodsManage: "household_goods.manage",
+  consentView: "consent.view",
+  consentManage: "consent.manage",
+  ewayBillView: "eway_bill.view",
+  ewayBillManage: "eway_bill.manage",
+  ledgerView: "ledger.view",
+  ledgerManage: "ledger.manage",
+  releaseManage: "release.manage",
+  scanBulk: "scan.bulk",
+  documentView: "document.view",
+  documentManage: "document.manage",
 } as const;
 
 const operational = [
@@ -71,6 +89,38 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, string[]> = {
   finance: [PERMISSIONS.dashboard, PERMISSIONS.shipmentView, PERMISSIONS.customerView, PERMISSIONS.customerManage, PERMISSIONS.financeView, PERMISSIONS.financeManage, PERMISSIONS.creditManage, PERMISSIONS.invoiceManage, PERMISSIONS.reportsView, PERMISSIONS.reportsFinancial, PERMISSIONS.auditView, PERMISSIONS.networkView],
   auditor: [PERMISSIONS.dashboard, PERMISSIONS.shipmentView, PERMISSIONS.bagView, PERMISSIONS.manifestView, PERMISSIONS.deliveryView, PERMISSIONS.customerView, PERMISSIONS.financeView, PERMISSIONS.networkView, PERMISSIONS.reportsView, PERMISSIONS.reportsFinancial, PERMISSIONS.auditView, PERMISSIONS.exceptionView],
 };
+
+// New read permissions are additive; existing role contracts remain intact.
+for (const permissions of Object.values(DEFAULT_ROLE_PERMISSIONS)) {
+  if (!permissions.includes("*")) {
+    if (!permissions.includes(PERMISSIONS.notificationsView)) permissions.push(PERMISSIONS.notificationsView);
+    if (!permissions.includes(PERMISSIONS.documentView)) permissions.push(PERMISSIONS.documentView);
+  }
+}
+const grant = (roles: Role[], ...permissions: string[]) => {
+  for (const role of roles) {
+    const target = DEFAULT_ROLE_PERMISSIONS[role];
+    if (!target.includes("*")) for (const permission of permissions) if (!target.includes(permission)) target.push(permission);
+  }
+};
+const managers: Role[] = ["national_operations", "regional_manager", "branch_manager", "hub_manager"];
+grant(managers, PERMISSIONS.masterView, PERMISSIONS.masterManage, PERMISSIONS.loadIntimationView, PERMISSIONS.loadIntimationManage,
+  PERMISSIONS.householdGoodsView, PERMISSIONS.householdGoodsManage, PERMISSIONS.consentView, PERMISSIONS.consentManage,
+  PERMISSIONS.ewayBillView, PERMISSIONS.ewayBillManage);
+grant(["dispatcher", "booking_staff", "hub_staff", "customer_support"], PERMISSIONS.masterView, PERMISSIONS.loadIntimationView,
+  PERMISSIONS.householdGoodsView, PERMISSIONS.consentView, PERMISSIONS.ewayBillView);
+grant(["booking_staff"], PERMISSIONS.householdGoodsManage);
+grant(["dispatcher", "hub_staff"], PERMISSIONS.loadIntimationManage, PERMISSIONS.ewayBillManage);
+grant(["customer_support"], PERMISSIONS.consentManage);
+grant(["finance"], PERMISSIONS.masterView, PERMISSIONS.ewayBillView, PERMISSIONS.ledgerView, PERMISSIONS.ledgerManage);
+grant(["national_operations", "regional_manager", "branch_manager", "finance"], PERMISSIONS.ledgerView);
+grant(["finance"], PERMISSIONS.ledgerManage);
+grant(["national_operations", "regional_manager", "branch_manager"], PERMISSIONS.ledgerView);
+grant(["delivery_rider"], PERMISSIONS.scanBulk);
+grant(["national_operations", "regional_manager", "branch_manager", "hub_manager", "booking_staff", "hub_staff", "dispatcher"], PERMISSIONS.scanBulk);
+grant(["auditor"], PERMISSIONS.masterView, PERMISSIONS.loadIntimationView, PERMISSIONS.householdGoodsView,
+  PERMISSIONS.consentView, PERMISSIONS.ewayBillView, PERMISSIONS.ledgerView);
+grant(["national_operations", "regional_manager", "branch_manager", "hub_manager", "booking_staff", "hub_staff", "dispatcher", "delivery_rider", "customer_support"], PERMISSIONS.documentManage);
 
 export function hasPermission(actor: Pick<ActorContext, "permissions">, permission: string): boolean {
   return actor.permissions.includes("*") || actor.permissions.includes(permission);

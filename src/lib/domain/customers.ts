@@ -11,6 +11,7 @@ import { nextFormattedNumber } from "@/lib/domain/numbers";
 import { auditLog } from "@/lib/security/audit";
 import { changeAccountBalance } from "@/lib/domain/ledger";
 import { isCentAmount } from "@/lib/money";
+import { scopeBranchIds } from "@/lib/domain/queries";
 
 async function customerBranch(customerId: string, actor: ActorContext) {
   const customer = await Customer.findById(customerId).lean();
@@ -130,12 +131,8 @@ export async function archiveCustomer(id: string, reason: string, actor: ActorCo
 export async function listCustomers(actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.customerView);
   const filter: Record<string, unknown> = { archivedAt: { $exists: false } };
-  if (!["super_admin", "national_operations"].includes(actor.role)) {
-    const branchIds = [...actor.branchIds];
-    if (actor.role === "regional_manager" && actor.regionIds.length) {
-      const branches = await Branch.find({ region: { $in: actor.regionIds } }).distinct("_id");
-      branchIds.push(...branches.map(String));
-    }
+  const branchIds = await scopeBranchIds(actor);
+  if (branchIds) {
     if (!branchIds.length) return [];
     filter.homeBranch = { $in: branchIds };
   }

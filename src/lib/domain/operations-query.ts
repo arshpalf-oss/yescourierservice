@@ -6,9 +6,9 @@ import type { ActorContext } from "@/types/domain";
 import type { z } from "zod";
 import type { operationListSchema } from "@/lib/validation/schemas";
 import { assertPermission, PERMISSIONS } from "@/lib/permissions";
-import { assertBranchAccess, canAccessBranch } from "@/lib/auth/scope";
+import { assertAssignedBranchAccess, assertBranchAccess, canAccessBranch } from "@/lib/auth/scope";
 import { ForbiddenError, NotFoundError } from "@/lib/domain/errors";
-import { anyBranchScope, scopeBranchIds } from "@/lib/domain/queries";
+import { anyBranchScope, authorizedScopeBranchIds, canAccessOperationalRegion, emptyScopeFilter, scopeBranchIds } from "@/lib/domain/queries";
 import type {
   BagDetailData, BagListData, BagRecord, BagShipmentRecord, DeliveryRunDetailData, DeliveryRunListData,
   DeliveryRunItemRecord, DeliveryRunRecord, ExceptionListData, ExceptionRecord, LocationLabel, ManifestDetailData,
@@ -203,7 +203,9 @@ function deliveryRunItemDto(value: unknown): DeliveryRunItemRecord {
 
 export async function listDeliveryRuns(actor: ActorContext, input: ListInput): Promise<DeliveryRunListData> {
   assertPermission(actor, PERMISSIONS.deliveryView);
-  const filter: LooseRecord = anyBranchScope(await scopeBranchIds(actor), ["branch"]);
+  // Riders use their explicit run assignment, not the admin active-location preference.
+  const ids = actor.role === "delivery_rider" ? await authorizedScopeBranchIds(actor) : await scopeBranchIds(actor);
+  const filter: LooseRecord = anyBranchScope(ids, ["branch"]);
   if (actor.role === "delivery_rider") filter.rider = actor.userId;
   if (input.code) filter.runNumber = new RegExp(escape(input.code.toUpperCase()), "i");
   if (input.status) filter.status = input.status;
@@ -224,8 +226,12 @@ export async function getDeliveryRun(id: string, actor: ActorContext): Promise<D
   const branch = run.branch as unknown as { _id: unknown; region: unknown };
   const rider = run.rider as unknown as { _id: unknown };
   if (!branch?._id) throw new ForbiddenError("Delivery run location is unavailable");
-  assertBranchAccess(actor, branch);
-  if (actor.role === "delivery_rider" && String(rider?._id) !== actor.userId) throw new ForbiddenError("This run is assigned to another rider");
+  if (actor.role === "delivery_rider") {
+    if (String(rider?._id) !== actor.userId) throw new ForbiddenError("This run is assigned to another rider");
+    assertAssignedBranchAccess(actor, branch);
+  } else {
+    assertBranchAccess(actor, branch);
+  }
   const itemFilter = { run: run._id };
   const [items, itemTotal] = await Promise.all([
     DeliveryRunItem.find(itemFilter).populate("shipment", "awbNumber currentStatus receiverSnapshot parcelDetails paymentSnapshot.paymentType paymentSnapshot.codAmount paymentSnapshot.amountDue deliveryAttemptCount")
@@ -306,9 +312,18 @@ export async function listExceptions(actor: ActorContext, input: ListInput): Pro
   const ids = await scopeBranchIds(actor);
   const filter: LooseRecord = {};
   if (ids) {
-    const clauses: LooseRecord[] = ids.length ? [{ branch: { $in: ids } }] : [{ _id: null }];
-    if (actor.role === "regional_manager" && actor.regionIds.length) clauses.push({ region: { $in: actor.regionIds } });
-    filter.$or = clauses;
+    const clauses: LooseRecord[] = [];
+    if (ids.length) clauses.push({ branch: { $in: ids } });
+    if (actor.activeBranchId && ids.length) {
+      const active = await Branch.findById(ids[0]).select("region").lean();
+      const regionId = active ? String(active.region) : "";
+      // Region-only cases must not re-admit a case assigned to another branch.
+      if (regionId && await canAccessOperationalRegion(actor, regionId)) clauses.push({ branch: null, region: regionId });
+    } else if (!actor.activeBranchId && actor.role === "regional_manager" && actor.regionIds.length) {
+      clauses.push({ branch: null, region: { $in: actor.regionIds } });
+    }
+    if (clauses.length) filter.$or = clauses;
+    else Object.assign(filter, emptyScopeFilter());
   }
   if (input.code) filter.caseNumber = new RegExp(escape(input.code.toUpperCase()), "i");
   if (input.awb) filter.awbNumber = new RegExp(escape(input.awb.toUpperCase()), "i");
@@ -328,24 +343,38 @@ export async function getException(id: string, actor: ActorContext) {
   const record = await ExceptionCase.findById(id).populate("branch", "name code city region").populate("shipment", "awbNumber currentStatus")
     .populate("manifest", "manifestNumber").populate("bag", "code").populate("owner resolvedBy", "name phone").lean();
   if (!record) throw new NotFoundError("Exception case");
-  const branch = record.branch as unknown as { _id: unknown; region: unknown } | null;
-  const regionalAccess = actor.role === "regional_manager" && record.region && actor.regionIds.includes(String(record.region));
-  const globalAccess = ["super_admin", "national_operations"].includes(actor.role);
-  if (!globalAccess && !regionalAccess && (!branch?._id || !canAccessBranch(actor, branch))) {
-    throw new ForbiddenError("This exception is outside your assigned locations");
+  const branch = record.branch as unknown as { _id: unknown; region: unknown; active?: boolean; archivedAt?: unknown } | null;
+  if (branch?._id) {
+    if (!canAccessBranch(actor, branch)) throw new ForbiddenError("This exception is outside your assigned locations or active location filter");
+  } else if (!record.region || !await canAccessOperationalRegion(actor, String(record.region))) {
+    throw new ForbiddenError("This exception is outside your assigned regions or active location filter");
   }
   return exceptionDto(record);
 }
 
 async function pickupFilter(actor: ActorContext, input: Pick<ListInput, "id" | "code" | "status">): Promise<LooseRecord> {
   const filter: LooseRecord = {};
-  if (!["super_admin", "national_operations"].includes(actor.role)) {
+  const global = ["super_admin", "national_operations"].includes(actor.role);
+  // Global users have national scope only when no active location is selected.
+  if (!global || actor.activeBranchId) {
     const ids = await scopeBranchIds(actor);
-    if (actor.role === "regional_manager" && actor.regionIds.length) {
-      const branches = await Branch.find({ region: { $in: actor.regionIds } }).select("state").lean();
+    const clauses: LooseRecord[] = [];
+    if (ids?.length) clauses.push({ assignedBranch: { $in: ids } });
+    if (global && actor.activeBranchId && ids?.length) {
+      const active = await Branch.findById(ids[0]).select("state").lean();
+      if (active) clauses.push({ assignedBranch: null, state: active.state });
+    } else if (actor.role === "regional_manager" && actor.regionIds.length) {
+      const regionalFilter: LooseRecord = { region: { $in: actor.regionIds }, active: true, archivedAt: { $exists: false } };
+      if (actor.activeBranchId) {
+        if (!ids?.length) return emptyScopeFilter();
+        regionalFilter._id = ids[0];
+      }
+      const branches = await Branch.find(regionalFilter).select("state").lean();
       const states = [...new Set(branches.map((branch) => branch.state))];
-      filter.$or = [{ assignedBranch: { $in: ids ?? [] } }, { assignedBranch: null, state: { $in: states } }];
-    } else filter.assignedBranch = { $in: ids ?? [] };
+      if (states.length) clauses.push({ assignedBranch: null, state: { $in: states } });
+    }
+    if (clauses.length) filter.$or = clauses;
+    else Object.assign(filter, emptyScopeFilter());
   }
   if (input.code) filter.reference = new RegExp(escape(input.code.toUpperCase()), "i");
   if (input.status) filter.status = input.status;

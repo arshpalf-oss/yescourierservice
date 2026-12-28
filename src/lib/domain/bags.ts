@@ -19,24 +19,28 @@ import { canReachFinalVia } from "@/lib/domain/routes";
 // DeviceContext is structurally shared with scan operations.
 export type { DeviceContext } from "@/lib/domain/idempotency";
 
+async function replayBagCreation(input: z.infer<typeof bagCreateSchema>, actor: ActorContext, requestHash: string) {
+  if (!input.idempotencyKey) return null;
+  const existing = await BagOrContainer.findOne({ idempotencyKey: input.idempotencyKey }).lean();
+  if (!existing) return null;
+  if (String(existing.createdBy) !== actor.userId || existing.idempotencyRequestHash !== requestHash) throw new ConflictError("Bag idempotency key replay does not match the original request");
+  const origin = await Branch.findById(existing.origin).lean();
+  if (!origin) throw new NotFoundError("Bag origin");
+  assertBranchAccess(actor, origin);
+  return { data: existing, duplicate: true };
+}
+
 export async function createBag(input: z.infer<typeof bagCreateSchema>, actor: ActorContext) {
   assertPermission(actor, PERMISSIONS.bagManage);
   const requestHash = payloadHash(input);
-  if (input.idempotencyKey) {
-    const existing = await BagOrContainer.findOne({ idempotencyKey: input.idempotencyKey }).lean();
-    if (existing) {
-      if (String(existing.createdBy) !== actor.userId || existing.idempotencyRequestHash !== requestHash) throw new ConflictError("Bag idempotency key replay does not match the original request");
-      const origin = await Branch.findById(existing.origin).lean();
-      if (!origin) throw new NotFoundError("Bag origin");
-      assertBranchAccess(actor, origin);
-      return existing;
-    }
-  }
+  const existing = await replayBagCreation(input, actor, requestHash);
+  if (existing) return existing;
   const settings = await getSettings();
   if (input.type === "custom" && (!input.customType || !settings.operations.customBagTypes.includes(input.customType))) {
     throw new ValidationError("Custom grouping type is not configured by an administrator");
   }
-  return withTransaction(async (session) => {
+  try {
+    return await withTransaction(async (session) => {
     const [origin, destination] = await Promise.all([
       Branch.findOne({ _id: input.originBranchId, active: true }).session(session), Branch.findOne({ _id: input.destinationBranchId, active: true }).session(session),
     ]);
@@ -51,9 +55,16 @@ export async function createBag(input: z.infer<typeof bagCreateSchema>, actor: A
       shipmentIds: [], shipmentCount: 0, createdBy: actor.userId,
     }], { session });
     if (!bag) throw new ConflictError("Bag could not be created");
-    await auditLog(actor, { action: "bag.created", entityType: "BagOrContainer", entityId: String(bag._id), newValue: { code: bag.code, type: bag.type, origin: origin.code, destination: destination.code }, branchId: String(origin._id) }, session);
-    return bag;
-  });
+      await auditLog(actor, { action: "bag.created", entityType: "BagOrContainer", entityId: String(bag._id), newValue: { code: bag.code, type: bag.type, origin: origin.code, destination: destination.code }, branchId: String(origin._id) }, session);
+      return { data: bag, duplicate: false };
+    });
+  } catch (error: unknown) {
+    if (typeof error === "object" && error && "code" in error && error.code === 11000) {
+      const replay = await replayBagCreation(input, actor, requestHash);
+      if (replay) return replay;
+    }
+    throw error;
+  }
 }
 
 export async function addShipmentToBag(bagId: string, input: z.infer<typeof bagShipmentSchema>, actor: ActorContext, device: DeviceContext = {}) {

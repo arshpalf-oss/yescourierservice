@@ -4,6 +4,7 @@ export interface NotificationProvider {
 export interface StorageProvider {
   readonly enabled: boolean;
   put(input: { key: string; contentType: string; data: Uint8Array }): Promise<{ key: string; url?: string }>;
+  get?(key: string): Promise<{ data: Uint8Array; contentType: string }>;
   remove(key: string): Promise<void>;
 }
 export interface MapsProvider { readonly enabled: boolean; geocode?(address: string): Promise<{ lat: number; lng: number }>; }

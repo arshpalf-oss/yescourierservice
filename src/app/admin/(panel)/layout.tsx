@@ -1,11 +1,10 @@
 import { requirePageActor } from "@/lib/auth/page";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { listAccessibleBranches } from "@/lib/domain/queries";
+import { activeLocationData } from "@/lib/domain/active-location";
 
 export const dynamic = "force-dynamic";
 export default async function AdminPanelLayout({ children }: { children: React.ReactNode }) {
   const actor = await requirePageActor(crypto.randomUUID());
-  const branchDocs = await listAccessibleBranches(actor, undefined, true);
-  const branches = branchDocs.map((branch) => ({ _id: String(branch._id), name: branch.name, code: branch.code }));
-  return <AdminShell actor={actor} branches={branches}>{children}</AdminShell>;
+  const location = await activeLocationData(actor);
+  return <AdminShell actor={actor} branches={location.branches} activeBranch={location.activeBranch}>{children}</AdminShell>;
 }

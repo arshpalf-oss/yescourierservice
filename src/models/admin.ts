@@ -18,15 +18,46 @@ ExceptionSchema.index({ status: 1, severity: -1, createdAt: -1 });
 ExceptionSchema.index({ branch: 1, status: 1, createdAt: -1 });
 
 export interface INotificationEvent {
-  recipientUser?: Types.ObjectId; branch?: Types.ObjectId; type: string; title: string; body: string;
-  entityType?: string; entityId?: Types.ObjectId; readAt?: Date; createdAt: Date;
+  recipientUser?: Types.ObjectId; recipientRole?: string; branch?: Types.ObjectId; region?: Types.ObjectId;
+  type: string; severity: "low" | "medium" | "high" | "critical"; title: string; body: string;
+  entityType?: string; entityId?: Types.ObjectId; entityUrl?: string; dedupeKey?: string;
+  readAt?: Date; readReceipts: { user: Types.ObjectId; readAt: Date }[]; createdAt: Date;
 }
 const NotificationSchema = new Schema<INotificationEvent>({
-  recipientUser: { type: Schema.Types.ObjectId, ref: "User", index: true }, branch: { type: Schema.Types.ObjectId, ref: "Branch", index: true }, type: { type: String, required: true }, title: { type: String, required: true }, body: { type: String, required: true },
-  entityType: String, entityId: Schema.Types.ObjectId, readAt: Date, createdAt: { type: Date, default: Date.now, immutable: true },
-}, { timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
-NotificationSchema.index({ recipientUser: 1, readAt: 1, createdAt: -1 });
-appendOnly(NotificationSchema);
+  recipientUser: { type: Schema.Types.ObjectId, ref: "User", index: true },
+  recipientRole: { type: String, enum: ["super_admin", "national_operations", "regional_manager", "branch_manager", "hub_manager", "booking_staff", "hub_staff", "dispatcher", "delivery_rider", "customer_support", "finance", "auditor"], index: true },
+  branch: { type: Schema.Types.ObjectId, ref: "Branch", index: true }, region: { type: Schema.Types.ObjectId, ref: "Region", index: true },
+  type: { type: String, required: true, index: true }, severity: { type: String, enum: ["low", "medium", "high", "critical"], default: "medium", index: true },
+  title: { type: String, required: true, trim: true, maxlength: 180 }, body: { type: String, required: true, trim: true, maxlength: 1000 },
+  entityType: { type: String, maxlength: 80 }, entityId: Schema.Types.ObjectId,
+  entityUrl: { type: String, maxlength: 500 }, dedupeKey: { type: String, unique: true, sparse: true, maxlength: 160 },
+  readAt: Date, readReceipts: [{ user: { type: Schema.Types.ObjectId, ref: "User", required: true }, readAt: { type: Date, required: true, default: Date.now } }],
+  createdAt: { type: Date, default: Date.now, immutable: true },
+}, { timestamps: { createdAt: true, updatedAt: false }, versionKey: false, strict: "throw" });
+NotificationSchema.index({ recipientUser: 1, createdAt: -1 });
+NotificationSchema.index({ branch: 1, createdAt: -1 });
+NotificationSchema.index({ region: 1, createdAt: -1 });
+NotificationSchema.index({ recipientRole: 1, createdAt: -1 });
+NotificationSchema.index({ type: 1, severity: 1, createdAt: -1 });
+NotificationSchema.index({ "readReceipts.user": 1, createdAt: -1 });
+// Read receipts are the only mutable portion; notification content remains append-only.
+function assertNotificationReadUpdate(update: Record<string, unknown>) {
+  const allowed: Record<string, string[]> = { $addToSet: ["readReceipts"], $pull: ["readReceipts"], $set: ["readAt"], $unset: ["readAt"] };
+  for (const [operator, value] of Object.entries(update)) {
+    const fields = allowed[operator];
+    if (!fields || !value || typeof value !== "object" || Object.keys(value).some((field) => !fields.includes(field))) {
+      throw new Error("Only notification read state can be modified");
+    }
+  }
+}
+NotificationSchema.pre("updateOne", function (next) {
+  try { assertNotificationReadUpdate((this.getUpdate() ?? {}) as Record<string, unknown>); next(); } catch (error) { next(error as Error); }
+});
+NotificationSchema.pre("findOneAndUpdate", function (next) {
+  try { assertNotificationReadUpdate((this.getUpdate() ?? {}) as Record<string, unknown>); next(); } catch (error) { next(error as Error); }
+});
+NotificationSchema.pre("deleteOne", function (next) { next(new Error("Notifications cannot be deleted")); });
+NotificationSchema.pre("findOneAndDelete", function (next) { next(new Error("Notifications cannot be deleted")); });
 
 export interface IAdminAuditLog {
   actor: { id?: Types.ObjectId; name: string; role: string }; branch?: Types.ObjectId; region?: Types.ObjectId;
@@ -60,5 +91,7 @@ PickupRequestSchema.index({ mobile: 1, createdAt: -1 });
 
 export const ExceptionCase = getModel<IExceptionCase>("ExceptionCase", ExceptionSchema);
 export const NotificationEvent = getModel<INotificationEvent>("NotificationEvent", NotificationSchema);
+/** Public domain name; retained collection name preserves existing notification history. */
+export const Notification = NotificationEvent;
 export const AdminAuditLog = getModel<IAdminAuditLog>("AdminAuditLog", AuditSchema);
 export const PickupRequest = getModel<IPickupRequest>("PickupRequest", PickupRequestSchema);

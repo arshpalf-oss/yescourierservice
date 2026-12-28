@@ -13,7 +13,10 @@ import { ROLE_LABELS } from "@/types/domain";
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { cn, initials } from "@/lib/utils";
 import { Logo } from "@/components/shared/logo";
-import { apiRequest } from "@/components/shared/api-client";
+import { apiRequest, errorMessage } from "@/components/shared/api-client";
+import { LocationSwitcher, type LocationOption } from "@/components/admin/location-switcher";
+import { NotificationCenter } from "@/components/admin/notification-center";
+import { PwaStatus } from "@/components/shared/pwa-status";
 
 const groups = [
   { label: "Overview", items: [{ href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: PERMISSIONS.dashboard }] },
@@ -51,15 +54,17 @@ const groups = [
   ] },
 ];
 
-export function AdminShell({ actor, branches, children }: { actor: ActorContext; branches: { _id: string; name: string; code: string }[]; children: React.ReactNode }) {
+export function AdminShell({ actor, branches, activeBranch, children }: { actor: ActorContext; branches: LocationOption[]; activeBranch: LocationOption | null; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const userMenuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const router = useRouter();
 
-  useEffect(() => { setOpen(false); setUserOpen(false); }, [pathname]);
+  useEffect(() => { setOpen(false); setUserOpen(false); setConfirmLogout(false); setLogoutError(""); }, [pathname]);
   useEffect(() => {
     if (!open && !userOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -75,9 +80,11 @@ export function AdminShell({ actor, branches, children }: { actor: ActorContext;
 
   async function logout() {
     if (loggingOut) return;
-    setLoggingOut(true);
-    try { await apiRequest("/api/v1/auth/logout", { method: "POST" }); }
-    finally { router.replace("/admin/login"); router.refresh(); }
+    setLoggingOut(true); setLogoutError("");
+    try {
+      await apiRequest("/api/v1/auth/logout", { method: "POST", body: JSON.stringify({}) });
+      router.replace("/admin/login"); router.refresh();
+    } catch (cause) { setLogoutError(errorMessage(cause)); setLoggingOut(false); }
   }
 
   const visibleItems = groups.flatMap((group) => group.items.filter((item) => hasPermission(actor, item.permission)));
@@ -112,25 +119,32 @@ export function AdminShell({ actor, branches, children }: { actor: ActorContext;
     <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-slate-200 bg-white transition-transform duration-300 ease-fluent lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full")}>
       <div className="flex h-20 items-center justify-between border-b px-5"><Logo href="/admin/dashboard" /><button className="rounded-lg p-2 transition-colors hover:bg-slate-100 lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation"><X className="h-5 w-5" /></button></div>
       {navigation}
-      <div className="border-t bg-slate-50 p-4 text-xs leading-5 text-slate-500"><p className="flex items-center gap-2 font-bold text-ink"><span className="h-2 w-2 rounded-full bg-accent-500" />YCS Operations</p><p className="mt-1">Secure cookie session · All actions audited</p></div>
+      <div className="border-t bg-slate-50 p-4 text-xs leading-5 text-slate-500"><p className="flex items-center gap-2 font-bold text-ink"><span className="h-2 w-2 rounded-full bg-accent-500" />YCS Operations</p><p className="mt-1">Secure cookie session · All actions audited</p><div className="mt-2"><PwaStatus compact /></div></div>
     </aside>
     <div className="lg:pl-72">
-      <header className="sticky top-0 z-30 flex min-h-20 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
-        <div className="flex items-center gap-3"><button className="rounded-xl border p-2.5 transition-colors hover:bg-slate-50 lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open}><Menu className="h-5 w-5" /></button><div><p className="text-xs font-semibold text-slate-400">Yes Courier Service</p><p className="mt-0.5 hidden text-sm font-bold text-ink sm:block">Operations control center</p></div></div>
-        <div className="flex items-center gap-3">
-          <div className="hidden text-right md:block"><p className="max-w-52 truncate text-xs font-semibold text-slate-600">{branches.length ? branches.slice(0, 2).map((branch) => branch.code).join(", ") : "No branch assigned"}{branches.length > 2 ? ` +${branches.length - 2}` : ""}</p><p className="text-[11px] text-slate-400">{branches.length ? "Assigned location scope" : "Global or unassigned scope"}</p></div>
-          <div className="relative" ref={userMenuRef}>
-            <button onClick={() => setUserOpen(!userOpen)} className="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-slate-100" aria-expanded={userOpen} aria-haspopup="true" aria-label="Open user menu">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-700 to-ink text-sm font-bold text-white">{initials(actor.name)}</span>
-              <span className="hidden text-left sm:block"><span className="block max-w-36 truncate text-sm font-bold">{actor.name}</span><span className="block text-[11px] text-slate-500">{ROLE_LABELS[actor.role]}</span></span>
-              <ChevronDown className={cn("h-4 w-4 text-slate-400 transition-transform duration-200", userOpen && "rotate-180")} />
-            </button>
-            {userOpen && <div className="absolute right-0 top-full mt-2 w-64 animate-popover rounded-2xl border bg-white p-3 shadow-soft">
-              <p className="truncate px-2 text-sm font-bold">{actor.name}</p><p className="truncate px-2 text-xs text-slate-500">{actor.email}</p><p className="mx-2 my-3 border-t" />
-              <button onClick={logout} disabled={loggingOut} className="flex min-h-10 w-full items-center gap-2 rounded-xl px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-60">{loggingOut ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}Sign out securely</button>
-            </div>}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <div className="flex min-h-20 items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3"><button className="rounded-xl border p-2.5 transition-colors hover:bg-slate-50 lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open}><Menu className="h-5 w-5" /></button><div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-400">Yes Courier Service</p><p className="mt-0.5 hidden text-sm font-bold text-ink sm:block">Operations control center</p></div></div>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="hidden xl:block"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
+            <NotificationCenter />
+            <div className="relative" ref={userMenuRef}>
+              <button onClick={() => { setUserOpen(!userOpen); setConfirmLogout(false); }} className="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-slate-100" aria-expanded={userOpen} aria-haspopup="true" aria-label="Open user menu">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-700 to-ink text-sm font-bold text-white">{initials(actor.name)}</span>
+                <span className="hidden text-left sm:block"><span className="block max-w-36 truncate text-sm font-bold">{actor.name}</span><span className="block text-[11px] text-slate-500">{ROLE_LABELS[actor.role]}</span></span>
+                <ChevronDown className={cn("h-4 w-4 text-slate-400 transition-transform duration-200", userOpen && "rotate-180")} />
+              </button>
+              {userOpen && <div className="absolute right-0 top-full mt-2 w-72 animate-popover rounded-2xl border bg-white p-3 shadow-soft">
+                <p className="truncate px-2 text-sm font-bold">{actor.name}</p><p className="truncate px-2 text-xs text-slate-500">{actor.email}</p><p className="mx-2 my-3 border-t" />
+                <div className="xl:hidden"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
+                <div className="mt-3"><PwaStatus /></div>
+                {!confirmLogout ? <button onClick={() => setConfirmLogout(true)} className="mt-3 flex min-h-10 w-full items-center gap-2 rounded-xl px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50"><LogOut className="h-4 w-4" />Sign out securely</button> : <div className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3"><p className="text-xs font-bold leading-5 text-red-900">Confirm sign out of this browser session?</p><div className="mt-3 flex gap-2"><button onClick={() => void logout()} disabled={loggingOut} className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-red-700 px-3 text-xs font-bold text-white disabled:opacity-60">{loggingOut && <LoaderCircle className="h-4 w-4 animate-spin" />}Yes, sign out</button><button onClick={() => setConfirmLogout(false)} className="min-h-10 rounded-lg border bg-white px-3 text-xs font-bold">Cancel</button></div></div>}
+                {logoutError && <p role="alert" className="mt-2 text-xs leading-5 text-red-700">{logoutError}</p>}
+              </div>}
+            </div>
           </div>
         </div>
+        <div className="pb-3 xl:hidden"><LocationSwitcher branches={branches} activeBranch={activeBranch} /></div>
       </header>
       <main className="admin-main pb-24">{children}</main>
     </div>

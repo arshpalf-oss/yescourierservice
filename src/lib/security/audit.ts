@@ -1,6 +1,7 @@
 import type { ClientSession } from "mongoose";
-import { AdminAuditLog, NotificationEvent } from "@/models/admin";
+import { AdminAuditLog } from "@/models/admin";
 import type { ActorContext } from "@/types/domain";
+import { createNotifications, safeEntityUrl } from "@/lib/domain/notification-service";
 
 const SENSITIVE_KEY = /(password|token|secret|session|authorization|otp)/i;
 export function redactSensitive<T>(value: T): T {
@@ -17,7 +18,7 @@ export async function auditLog(actor: ActorContext, input: {
   reason?: string; branchId?: string; regionId?: string; ip?: string; userAgent?: string;
 }, session?: ClientSession) {
   const [record] = await AdminAuditLog.create([{
-    actor: { id: actor.userId, name: actor.name, role: actor.role }, branch: actor.branchIds[0], region: actor.regionIds[0],
+    actor: { id: actor.userId, name: actor.name, role: actor.role }, branch: input.branchId ?? actor.activeBranchId ?? actor.branchIds[0], region: input.regionId ?? actor.regionIds[0],
     action: input.action, entityType: input.entityType, entityId: input.entityId,
     oldValue: redactSensitive(input.oldValue), newValue: redactSensitive(input.newValue), reason: input.reason,
     correlationId: actor.requestId, ip: input.ip, userAgent: input.userAgent,
@@ -26,12 +27,10 @@ export async function auditLog(actor: ActorContext, input: {
 }
 
 export async function notify(input: {
-  recipientUser?: string; branchId?: string; type: string; title: string; body: string; entityType?: string; entityId?: string;
+  recipientUser?: string; recipientRole?: string; branchId?: string; regionId?: string;
+  type: string; title: string; body: string; severity?: "low" | "medium" | "high" | "critical";
+  entityType?: string; entityId?: string; entityUrl?: string; dedupeKey?: string;
 }, session?: ClientSession) {
-  // Prototype NotificationProvider: durable in-app event only. No external service is required.
-  const [record] = await NotificationEvent.create([{
-    recipientUser: input.recipientUser, branch: input.branchId, type: input.type, title: input.title,
-    body: input.body.slice(0, 1000), entityType: input.entityType, entityId: input.entityId,
-  }], session ? { session } : undefined);
-  return record;
+  // Durable in-app delivery only. External push/SMS providers are deliberately optional.
+  return createNotifications({ ...input, entityUrl: safeEntityUrl(input.entityUrl) }, session);
 }
